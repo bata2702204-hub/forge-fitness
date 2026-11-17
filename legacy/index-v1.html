@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>FitLog</title>
+<!--
+  ============================================================
+  FitLog – אפליקציית כושר אישית (קובץ יחיד, ללא תלויות)
+  ============================================================
+  מבנה הקובץ:
+    1. <style>   – עיצוב: משתני צבע (Dark Mode), רכיבים, מובייל-פירסט
+    2. <body>    – שלד: כותרת, 5 מסכים (views), טיימר מנוחה, ניווט תחתון
+    3. <script>  – לוגיקה, מחולקת לסקשנים:
+         §1 קבועים וברירות מחדל (תוכניות A/B, שדות מדידה)
+         §2 אחסון (LocalStorage – טעינה/שמירה)
+         §3 כלי עזר (תאריכים, נפח, 1RM משוער, escape)
+         §4 שאילתות על הנתונים (ביצוע קודם, שיאים, רשימת תרגילים)
+         §5 ניווט בין טאבים
+         §6 מסך אימון + עורך תוכנית
+         §7 טיימר מנוחה (+ צליל, רטט, Wake Lock)
+         §8 היסטוריה (לפי אימון / לפי תרגיל)
+         §9 מדידות גוף
+         §10 גרפים (SVG שנבנה ידנית – עובד גם אופליין)
+         §11 הגדרות, ייצוא/ייבוא גיבוי
+         §12 טיפול באירועים (Event delegation) ואתחול
+-->
+<style>
+  :root{
+    --bg:#0f1115; --card:#171a21; --card2:#1f232c; --border:#2a2f3a;
+    --text:#e8eaf0; --muted:#8b93a7; --accent:#4ade80; --accent-ink:#06230f;
+    --blue:#38bdf8; --purple:#a78bfa; --danger:#f87171; --warn:#fbbf24;
+    --radius:14px; --nav-h:64px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Rubik,Arial,sans-serif;font-size:16px}
+  body{padding-bottom:calc(var(--nav-h) + 90px + env(safe-area-inset-bottom))}
+  button,input,select{font:inherit;color:inherit}
+  .wrap{max-width:640px;margin:0 auto;padding:0 14px}
+
+  /* ---------- Header ---------- */
+  header{position:sticky;top:0;z-index:20;background:rgba(15,17,21,.92);backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border)}
+  header .wrap{display:flex;align-items:center;justify-content:space-between;height:56px}
+  .logo{font-weight:800;font-size:20px;letter-spacing:.3px}
+  .logo span{color:var(--accent)}
+  #headerInfo{color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+
+  /* ---------- Generic ---------- */
+  h2{font-size:18px;margin:18px 0 10px}
+  h3{font-size:16px;margin:0}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:12px}
+  .muted{color:var(--muted)} .small{font-size:13px}
+  .row{display:flex;gap:8px;align-items:center}
+  .row.wrap-row{flex-wrap:wrap}
+  .grow{flex:1}
+  .empty{color:var(--muted);text-align:center;padding:28px 10px;font-size:14px}
+  .btn{border:1px solid var(--border);background:var(--card2);border-radius:12px;padding:10px 14px;cursor:pointer;
+    min-height:44px;font-weight:600;transition:transform .08s,background .15s}
+  .btn:active{transform:scale(.97)}
+  .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+  .btn.danger{color:var(--danger)}
+  .btn.ghost{background:transparent}
+  .btn.block{width:100%}
+  .btn.sm{min-height:36px;padding:6px 10px;font-size:14px}
+  .icon-btn{border:1px solid var(--border);background:var(--card2);border-radius:10px;width:38px;height:38px;
+    display:inline-grid;place-items:center;cursor:pointer;font-size:16px;flex:none}
+  .icon-btn:disabled{opacity:.3}
+  .icon-btn.danger{color:var(--danger)}
+  input[type=text],input[type=number],input[type=date],input:not([type]),select{
+    background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;min-height:44px;width:100%}
+  input:focus,select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  .badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--card2);border:1px solid var(--border)}
+  .badge.A{color:var(--blue);border-color:rgba(56,189,248,.4)}
+  .badge.B{color:var(--purple);border-color:rgba(167,139,250,.4)}
+  .badge.pr{color:var(--warn);border-color:rgba(251,191,36,.4)}
+
+  /* segmented control */
+  .seg{display:flex;background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:3px;gap:3px}
+  .seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:8px 6px;font-weight:700;cursor:pointer;min-height:38px;color:var(--muted)}
+  .seg button.on{background:var(--bg);color:var(--text);box-shadow:0 0 0 1px var(--border)}
+  .seg button:disabled{cursor:not-allowed}
+
+  /* ---------- Workout ---------- */
+  .ex-card .ex-head{display:flex;align-items:center;gap:8px}
+  .ex-head .icon-btn{width:32px;height:32px;font-size:13px;border-radius:8px}
+  .ex-head{gap:5px!important}
+  .ex-num{width:28px;height:28px;border-radius:50%;background:var(--card2);display:grid;place-items:center;font-size:13px;font-weight:700;color:var(--muted);flex:none}
+  .ex-card.complete .ex-num{background:var(--accent);color:var(--accent-ink)}
+  .prev{font-size:13px;color:var(--muted);margin:6px 0 0}
+  .sets{margin-top:10px}
+  .set-row{display:grid;grid-template-columns:28px 1fr 1fr 44px 32px;gap:6px;align-items:center;margin-bottom:6px}
+  .set-row.head{font-size:12px;color:var(--muted);margin-bottom:4px}
+  .set-row input{text-align:center;padding:8px 4px;font-variant-numeric:tabular-nums}
+  .set-row .idx{text-align:center;color:var(--muted);font-weight:700;font-size:14px}
+  .chk{width:44px;height:44px;border-radius:10px;border:1px solid var(--border);background:var(--card2);cursor:pointer;font-size:18px;color:var(--muted)}
+  .set-row.done input{border-color:rgba(74,222,128,.45);background:rgba(74,222,128,.07)}
+  .set-row.done .chk{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+  .del-set{background:none;border:0;color:var(--muted);cursor:pointer;font-size:16px;height:44px}
+  .handle{cursor:grab;color:var(--muted);font-size:20px;padding:0 4px;touch-action:none;user-select:none}
+  .ex-card.dragging{opacity:.5;outline:2px dashed var(--accent)}
+  .ex-card.drop-target{box-shadow:0 0 0 2px var(--blue)}
+  .summary-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+  .stat{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px;text-align:center}
+  .stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+  .stat span{font-size:12px;color:var(--muted)}
+
+  /* ---------- History ---------- */
+  details.w summary{list-style:none;cursor:pointer}
+  details.w summary::-webkit-details-marker{display:none}
+  .w-lines{margin-top:10px;border-top:1px solid var(--border);padding-top:10px}
+  .w-line{font-size:14px;margin:6px 0;line-height:1.5}
+  .w-line b{font-weight:600}
+  .sets-txt{color:var(--muted);direction:ltr;unicode-bidi:isolate;display:inline-block}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:8px 6px;text-align:right;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  .up{color:var(--accent)} .down{color:var(--danger)}
+
+  /* ---------- Measurements ---------- */
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  label.f{display:block;font-size:13px;color:var(--muted)}
+  label.f input{margin-top:4px;color:var(--text)}
+  .tbl-scroll{overflow-x:auto}
+
+  /* ---------- Charts ---------- */
+  .chart{width:100%;height:auto;display:block;direction:ltr}
+  .chart text{fill:var(--muted);font-size:10px;font-family:inherit}
+  .chart .grid{stroke:var(--border);stroke-width:1}
+  .chart-meta{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin:8px 0 4px}
+  .chart-meta b{color:var(--text)}
+
+  /* ---------- Rest timer ---------- */
+  #timer{position:fixed;left:0;right:0;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom));z-index:30;
+    transform:translateY(130%);transition:transform .25s}
+  #timer.show{transform:none}
+  #timer .box{max-width:640px;margin:0 auto 8px;background:var(--card2);border:1px solid var(--border);border-radius:16px;
+    padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.5);width:calc(100% - 20px)}
+  #timer .t{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;min-width:90px;text-align:center}
+  #timer.ended .t{color:var(--warn);animation:pulse 1s infinite}
+  .bar{height:4px;background:var(--border);border-radius:4px;overflow:hidden;margin-top:8px}
+  .bar i{display:block;height:100%;background:var(--accent);width:0}
+  @keyframes pulse{50%{opacity:.4}}
+
+  /* ---------- Bottom nav ---------- */
+  nav{position:fixed;bottom:0;left:0;right:0;z-index:40;background:rgba(23,26,33,.97);border-top:1px solid var(--border);
+    padding-bottom:env(safe-area-inset-bottom)}
+  nav .wrap{display:flex;height:var(--nav-h);padding:0}
+  nav button{flex:1;background:none;border:0;color:var(--muted);display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:2px;font-size:11px;cursor:pointer}
+  nav button .ic{font-size:20px;line-height:1}
+  nav button.on{color:var(--accent)}
+
+  .view{display:none} .view.on{display:block}
+  #toast{position:fixed;top:66px;left:50%;transform:translateX(-50%) translateY(-20px);opacity:0;z-index:60;
+    background:var(--card2);border:1px solid var(--border);padding:10px 16px;border-radius:12px;transition:.25s;pointer-events:none;font-size:14px}
+  #toast.show{opacity:1;transform:translateX(-50%)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="logo">Fit<span>Log</span></div>
+    <div id="headerInfo"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="view" id="view-workout"></section>
+  <section class="view" id="view-history"></section>
+  <section class="view" id="view-measure"></section>
+  <section class="view" id="view-charts"></section>
+  <section class="view" id="view-settings"></section>
+</main>
+
+<!-- טיימר מנוחה צף -->
+<div id="timer">
+  <div class="box">
+    <div class="row">
+      <button class="icon-btn" data-act="timerAdd" data-s="-15">−15</button>
+      <div class="grow" style="text-align:center">
+        <div class="small muted">מנוחה</div>
+        <div class="t" id="timerText">0:00</div>
+      </div>
+      <button class="icon-btn" data-act="timerAdd" data-s="15">+15</button>
+      <button class="icon-btn" data-act="timerStop" title="סגור">✕</button>
+    </div>
+    <div class="bar"><i id="timerBar"></i></div>
+  </div>
+</div>
+
+<nav>
+  <div class="wrap">
+    <button data-act="tab" data-tab="workout"><span class="ic">🏋️</span>אימון</button>
+    <button data-act="tab" data-tab="history"><span class="ic">📜</span>היסטוריה</button>
+    <button data-act="tab" data-tab="measure"><span class="ic">📏</span>מדידות</button>
+    <button data-act="tab" data-tab="charts"><span class="ic">📈</span>גרפים</button>
+    <button data-act="tab" data-tab="settings"><span class="ic">⚙️</span>הגדרות</button>
+  </div>
+</nav>
+
+<div id="toast"></div>
+<input type="file" id="importFile" accept="application/json,.json" hidden>
+
+<script>
+'use strict';
+
+/* ============================================================
+   §1  קבועים וברירות מחדל
+   ============================================================ */
+const STORE_KEY = 'fitlog.v1';
+
+const DEFAULT_PLAN = {
+  A: ['חזה עליון', 'חזה רגיל', 'פרפר בכבלים', 'לחיצת חבל בפולי', 'פשיטת מרפקים מעל הראש', 'כתף אחורית'],
+  B: ['פולי עליון רחב', 'כפיפות מרפקים יד יד', 'פטישים', 'כפיפות מרפקים', 'סקוואט במכונה', 'תאומים', 'פשיטת רגל במכונה'],
+};
+
+const MEASURE_FIELDS = [
+  { k: 'weight', label: 'משקל גוף', unit: 'ק"ג' },
+  { k: 'chest',  label: 'חזה',      unit: 'ס"מ' },
+  { k: 'waist',  label: 'בטן',      unit: 'ס"מ' },
+  { k: 'arm',    label: 'זרוע',     unit: 'ס"מ' },
+  { k: 'thigh',  label: 'ירך',      unit: 'ס"מ' },
+  { k: 'hips',   label: 'ירכיים',   unit: 'ס"מ' },
+];
+
+const DEFAULT_SET_COUNT = 3;
+
+/* ============================================================
+   §2  אחסון – LocalStorage
+   מבנה ה-state:
+   {
+     plans:   { A:[{id,name}], B:[{id,name}] },      // תוכניות קבועות
+     workouts:[{id,type,date,startedAt,endedAt,
+                exercises:[{exId,name,sets:[{w,r}]}]}],
+     measurements:[{id,date,weight,chest,waist,arm,thigh,hips}],
+     active:  null | {type,startedAt,sets:{exId:[{w,r,done}]}}, // אימון פעיל
+     settings:{rest,autoRest,sound}
+   }
+   ============================================================ */
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+function defaultState() {
+  return {
+    version: 1,
+    plans: {
+      A: DEFAULT_PLAN.A.map(name => ({ id: uid(), name })),
+      B: DEFAULT_PLAN.B.map(name => ({ id: uid(), name })),
+    },
+    workouts: [],
+    measurements: [],
+    active: null,
+    settings: { rest: 90, autoRest: true, sound: true },
+  };
+}
+
+function loadState() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (raw && raw.plans && raw.plans.A && raw.plans.B) {
+      const d = defaultState();
+      return { ...d, ...raw, settings: { ...d.settings, ...(raw.settings || {}) } };
+    }
+  } catch (e) { /* פרטי / חסום – נמשיך עם ברירת מחדל */ }
+  return defaultState();
+}
+
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+  catch (e) { toast('⚠️ שגיאה בשמירה לדפדפן'); }
+}
+
+let state = loadState();
+
+// מצב UI זמני (לא נשמר)
+const ui = {
+  tab: 'workout',
+  selType: 'A',
+  editing: false,
+  histMode: 'workouts',
+  histEx: null,
+  chEx: null,
+  chMetric: 'max',
+  volFilter: 'all',
+  volMetric: 'volume',
+  mField: 'weight',
+};
+
+/* ============================================================
+   §3  כלי עזר
+   ============================================================ */
+const $ = sel => document.querySelector(sel);
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function todayISO() {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+}
+
+const DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+function fmtDate(iso, withDay = true) {
+  const d = new Date(iso + 'T00:00:00');
+  const s = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getFullYear()).slice(2)}`;
+  return withDay ? `יום ${DAYS[d.getDay()]} · ${s}` : s;
+}
+function shortDate(iso) {
+  const d = new Date(iso + 'T00:00:00');
+  return `${d.getDate()}/${d.getMonth() + 1}`;
+}
+
+function fmtDuration(ms) {
+  const m = Math.max(0, Math.round(ms / 60000));
+  return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} ש׳` : `${m} דק׳`;
+}
+function fmtClock(sec) {
+  sec = Math.max(0, Math.ceil(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+}
+
+const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
+const round1 = n => Math.round(n * 10) / 10;
+const fmtNum = n => (n == null ? '—' : Number.isInteger(n) ? n.toLocaleString('he-IL') : round1(n).toLocaleString('he-IL'));
+
+/** 1RM משוער לפי נוסחת Epley */
+const e1rm = (w, r) => (r <= 1 ? w : w * (1 + r / 30));
+const setsVolume = sets => sets.reduce((a, s) => a + (s.w || 0) * (s.r || 0), 0);
+const workoutVolume = w => w.exercises.reduce((a, e) => a + setsVolume(e.sets), 0);
+const workoutSetCount = w => w.exercises.reduce((a, e) => a + e.sets.length, 0);
+const setsText = sets => sets.map(s => `${fmtNum(s.w)}×${s.r}`).join(' · ');
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2000);
+}
+
+/* ============================================================
+   §4  שאילתות על הנתונים
+   ============================================================ */
+const sortedWorkouts = () => [...state.workouts].sort((a, b) => a.startedAt - b.startedAt);
+
+/** הסטים מהפעם האחרונה שבוצע התרגיל */
+function lastSetsFor(exId) {
+  const ws = sortedWorkouts();
+  for (let i = ws.length - 1; i >= 0; i--) {
+    const e = ws[i].exercises.find(x => x.exId === exId);
+    if (e && e.sets.length) return { date: ws[i].date, sets: e.sets };
+  }
+  return null;
+}
+
+/** כל התרגילים (מהתוכניות + תרגילים ישנים שנמחקו מהתוכנית אבל קיימים בהיסטוריה) */
+function allExercises() {
+  const map = new Map();
+  ['A', 'B'].forEach(t => state.plans[t].forEach(e => map.set(e.id, { id: e.id, name: e.name, type: t })));
+  sortedWorkouts().forEach(w => w.exercises.forEach(e => {
+    if (!map.has(e.exId)) map.set(e.exId, { id: e.exId, name: e.name, type: w.type, archived: true });
+  }));
+  return [...map.values()];
+}
+
+/** היסטוריה של תרגיל בודד: [{date, sets, max, e1rm, volume, pr}] */
+function exerciseHistory(exId) {
+  let best = 0;
+  const out = [];
+  sortedWorkouts().forEach(w => {
+    const e = w.exercises.find(x => x.exId === exId);
+    if (!e || !e.sets.length) return;
+    const max = Math.max(...e.sets.map(s => s.w || 0));
+    const rm = Math.max(...e.sets.map(s => e1rm(s.w || 0, s.r || 0)));
+    const pr = max > best && out.length > 0;
+    best = Math.max(best, max);
+    out.push({ id: w.id, date: w.date, sets: e.sets, max, e1rm: rm, volume: setsVolume(e.sets), pr });
+  });
+  return out;
+}
+
+/** מפה של שיאים לכל אימון: workoutId -> Set(exId) שבו נשבר שיא משקל */
+function prMap() {
+  const best = {}, res = {};
+  sortedWorkouts().forEach(w => {
+    res[w.id] = new Set();
+    w.exercises.forEach(e => {
+      const max = Math.max(0, ...e.sets.map(s => s.w || 0));
+      if (best[e.exId] != null && max > best[e.exId]) res[w.id].add(e.exId);
+      best[e.exId] = Math.max(best[e.exId] ?? 0, max);
+    });
+  });
+  return res;
+}
+
+/* ============================================================
+   §5  ניווט
+   ============================================================ */
+const RENDER = {};
+function setTab(tab) {
+  ui.tab = tab;
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + tab));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  RENDER[tab]();
+  window.scrollTo(0, 0);
+}
+function rerender() { RENDER[ui.tab](); updateHeader(); }
+
+function updateHeader() {
+  const a = state.active;
+  $('#headerInfo').innerHTML = a
+    ? `<span class="badge ${a.type}">אימון ${a.type}</span> ⏱ <span id="elapsed">${fmtClock((Date.now() - a.startedAt) / 1000)}</span>`
+    : fmtDate(todayISO());
+}
+
+/* ============================================================
+   §6  מסך אימון + עורך תוכנית
+   ============================================================ */
+function ensureSets(exId) {
+  const a = state.active;
+  if (!a.sets[exId]) {
+    const prev = lastSetsFor(exId);
+    const n = prev ? prev.sets.length : DEFAULT_SET_COUNT;
+    a.sets[exId] = Array.from({ length: n }, () => ({ w: '', r: '', done: false }));
+  }
+  return a.sets[exId];
+}
+
+RENDER.workout = function () {
+  const el = $('#view-workout');
+  const a = state.active;
+  const type = a ? a.type : ui.selType;
+  const plan = state.plans[type];
+
+  // סיכום מהיר לאימון פעיל
+  let strip = '';
+  if (a) {
+    let doneSets = 0, vol = 0, doneEx = 0;
+    plan.forEach(ex => {
+      const s = (a.sets[ex.id] || []).filter(x => x.done);
+      doneSets += s.length;
+      vol += s.reduce((t, x) => t + (num(x.w) || 0) * (num(x.r) || 0), 0);
+      if (s.length) doneEx++;
+    });
+    strip = `<div class="summary-strip">
+      <div class="stat"><b>${doneEx}/${plan.length}</b><span>תרגילים</span></div>
+      <div class="stat"><b>${doneSets}</b><span>סטים</span></div>
+      <div class="stat"><b>${fmtNum(Math.round(vol))}</b><span>נפח (ק"ג)</span></div>
+    </div>`;
+  }
+
+  // ביצוע אחרון של אותו סוג אימון
+  const lastOfType = sortedWorkouts().filter(w => w.type === type).pop();
+
+  const cards = plan.map((ex, i) => {
+    const prev = lastSetsFor(ex.id);
+    const prevTxt = prev
+      ? `פעם קודמת (${shortDate(prev.date)}): <span class="sets-txt">${setsText(prev.sets)}</span>`
+      : 'אין עדיין ביצוע קודם';
+
+    let body = '';
+    let complete = false;
+    if (a && !ui.editing) {
+      const sets = ensureSets(ex.id);
+      complete = sets.length > 0 && sets.every(s => s.done);
+      body = `<div class="sets">
+        <div class="set-row head"><span>#</span><span style="text-align:center">משקל (ק"ג)</span><span style="text-align:center">חזרות</span><span></span><span></span></div>
+        ${sets.map((s, si) => {
+          const p = prev && prev.sets[si];
+          return `<div class="set-row ${s.done ? 'done' : ''}">
+            <span class="idx">${si + 1}</span>
+            <input inputmode="decimal" data-set data-ex="${ex.id}" data-i="${si}" data-k="w" value="${esc(s.w)}" placeholder="${p ? fmtNum(p.w) : '—'}">
+            <input inputmode="numeric" data-set data-ex="${ex.id}" data-i="${si}" data-k="r" value="${esc(s.r)}" placeholder="${p ? p.r : '—'}">
+            <button class="chk" data-act="toggleSet" data-ex="${ex.id}" data-i="${si}" aria-label="סמן סט">✓</button>
+            <button class="del-set" data-act="delSet" data-ex="${ex.id}" data-i="${si}" aria-label="מחק סט">✕</button>
+          </div>`;
+        }).join('')}
+        <button class="btn sm ghost" data-act="addSet" data-ex="${ex.id}">+ הוסף סט</button>
+      </div>`;
+    }
+
+    const editBtns = ui.editing ? `
+      <button class="icon-btn" data-act="moveEx" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="למעלה">▲</button>
+      <button class="icon-btn" data-act="moveEx" data-i="${i}" data-d="1" ${i === plan.length - 1 ? 'disabled' : ''} aria-label="למטה">▼</button>
+      <button class="icon-btn" data-act="renameEx" data-i="${i}" aria-label="שנה שם">✎</button>
+      <button class="icon-btn danger" data-act="removeEx" data-i="${i}" aria-label="מחק">🗑</button>` : '';
+
+    return `<div class="card ex-card ${complete ? 'complete' : ''}" data-idx="${i}">
+      <div class="ex-head">
+        ${ui.editing ? `<span class="handle" data-handle="${i}" title="גרור לשינוי סדר">⠿</span>` : ''}
+        <span class="ex-num">${complete ? '✓' : i + 1}</span>
+        <h3 class="grow">${esc(ex.name)}</h3>
+        ${editBtns}
+      </div>
+      ${ui.editing ? '' : `<p class="prev">${prevTxt}</p>`}
+      ${body}
+    </div>`;
+  }).join('');
+
+  const addForm = ui.editing ? `
+    <div class="card">
+      <div class="small muted" style="margin-bottom:8px">הוספת תרגיל קבוע לאימון ${type} (יישמר לפעמים הבאות)</div>
+      <form class="row" data-form="addEx">
+        <input id="newExName" placeholder="שם התרגיל, למשל: לחיצת כתפיים" autocomplete="off">
+        <button class="btn primary" type="submit">הוסף</button>
+      </form>
+    </div>` : '';
+
+  const actions = a
+    ? `<div class="row" style="margin-top:4px">
+         <button class="btn primary grow" data-act="finishWorkout">✔ סיים ושמור אימון</button>
+         <button class="btn danger" data-act="cancelWorkout">בטל</button>
+       </div>`
+    : `<button class="btn primary block" data-act="startWorkout">▶ התחל אימון ${type}</button>
+       <p class="small muted" style="text-align:center;margin:8px 0 0">${lastOfType ? `אימון ${type} אחרון: ${fmtDate(lastOfType.date)}` : `עוד לא בוצע אימון ${type}`}</p>`;
+
+  el.innerHTML = `
+    <div class="row" style="margin-top:14px">
+      <div class="seg grow">
+        <button class="${type === 'A' ? 'on' : ''}" data-act="selType" data-t="A" ${a ? 'disabled' : ''}>אימון A</button>
+        <button class="${type === 'B' ? 'on' : ''}" data-act="selType" data-t="B" ${a ? 'disabled' : ''}>אימון B</button>
+      </div>
+    </div>
+    ${strip}
+    <div class="row" style="justify-content:space-between;margin:14px 0 10px">
+      <h2 style="margin:0">${a ? 'אימון פעיל' : 'תוכנית'} ${type} <span class="muted small">(${plan.length} תרגילים)</span></h2>
+      <button class="btn sm ${ui.editing ? 'primary' : ''}" data-act="toggleEdit">${ui.editing ? '✔ סיום עריכה' : '✏️ ערוך תוכנית'}</button>
+    </div>
+    ${ui.editing ? '<p class="small muted" style="margin:-4px 0 10px">גרור עם ⠿ או השתמש בחיצים כדי לשנות סדר. השינויים נשמרים לתוכנית הקבועה.</p>' : ''}
+    ${plan.length ? cards : '<div class="empty">אין תרגילים בתוכנית. לחץ "ערוך תוכנית" כדי להוסיף.</div>'}
+    ${addForm}
+    ${ui.editing ? '' : actions}
+  `;
+  updateHeader();
+};
+
+const workoutActions = {
+  selType(d) { ui.selType = d.t; rerender(); },
+  toggleEdit() { ui.editing = !ui.editing; rerender(); },
+
+  startWorkout() {
+    const type = ui.selType;
+    if (!state.plans[type].length) return toast('אין תרגילים בתוכנית');
+    state.active = { type, startedAt: Date.now(), sets: {} };
+    state.plans[type].forEach(ex => ensureSets(ex.id));
+    save(); requestWakeLock(); rerender();
+    toast(`בהצלחה! אימון ${type} התחיל 💪`);
+  },
+
+  cancelWorkout() {
+    if (!confirm('לבטל את האימון? הנתונים שהוזנו לא יישמרו.')) return;
+    state.active = null; save(); stopTimer(); releaseWakeLock(); rerender();
+  },
+
+  finishWorkout() {
+    const a = state.active;
+    const exercises = state.plans[a.type].map(ex => ({
+      exId: ex.id,
+      name: ex.name,
+      sets: (a.sets[ex.id] || [])
+        .filter(s => s.done || (num(s.w) != null && num(s.r) != null))
+        .map(s => ({ w: num(s.w) || 0, r: num(s.r) || 0 })),
+    })).filter(e => e.sets.length);
+
+    if (!exercises.length) {
+      if (!confirm('לא הוזנו סטים. לסגור את האימון בלי לשמור?')) return;
+      state.active = null; save(); stopTimer(); releaseWakeLock(); return rerender();
+    }
+    const w = {
+      id: uid(), type: a.type, date: todayISO(),
+      startedAt: a.startedAt, endedAt: Date.now(), exercises,
+    };
+    state.workouts.push(w);
+    state.active = null;
+    save(); stopTimer(); releaseWakeLock();
+    const prs = prMap()[w.id].size;
+    toast(`נשמר! נפח: ${fmtNum(Math.round(workoutVolume(w)))} ק"ג${prs ? ` · 🏆 ${prs} שיאים` : ''}`);
+    setTab('history');
+  },
+
+  toggleSet(d) {
+    const s = state.active.sets[d.ex][+d.i];
+    if (!s.done) {
+      // אם ריק – ממלא אוטומטית מהפעם הקודמת / מהסט הקודם
+      const prev = lastSetsFor(d.ex);
+      const above = state.active.sets[d.ex][+d.i - 1];
+      const p = prev && prev.sets[+d.i];
+      if (s.w === '') s.w = above && above.w !== '' ? above.w : (p ? String(p.w) : '');
+      if (s.r === '') s.r = above && above.r !== '' ? above.r : (p ? String(p.r) : '');
+      if (num(s.w) == null || num(s.r) == null) return toast('הזן משקל וחזרות');
+      s.done = true;
+      if (state.settings.autoRest) startTimer(state.settings.rest);
+    } else {
+      s.done = false;
+    }
+    save(); rerender();
+  },
+
+  addSet(d) {
+    const sets = ensureSets(d.ex);
+    const last = sets[sets.length - 1];
+    sets.push({ w: last ? last.w : '', r: last ? last.r : '', done: false });
+    save(); rerender();
+  },
+
+  delSet(d) {
+    state.active.sets[d.ex].splice(+d.i, 1);
+    save(); rerender();
+  },
+
+  moveEx(d) { moveExercise(+d.i, +d.i + +d.d); },
+
+  renameEx(d) {
+    const ex = state.plans[currentType()][+d.i];
+    const name = prompt('שם חדש לתרגיל:', ex.name);
+    if (name && name.trim()) {
+      ex.name = name.trim();
+      save(); rerender();
+    }
+  },
+
+  removeEx(d) {
+    const plan = state.plans[currentType()];
+    const ex = plan[+d.i];
+    if (!confirm(`להסיר את "${ex.name}" מהתוכנית?\nההיסטוריה של התרגיל תישמר.`)) return;
+    plan.splice(+d.i, 1);
+    save(); rerender();
+  },
+};
+
+const currentType = () => (state.active ? state.active.type : ui.selType);
+
+function moveExercise(from, to) {
+  const plan = state.plans[currentType()];
+  if (to < 0 || to >= plan.length || from === to) return;
+  const [item] = plan.splice(from, 1);
+  plan.splice(to, 0, item);
+  save(); rerender();
+}
+
+function addExercise(name) {
+  name = name.trim();
+  if (!name) return;
+  state.plans[currentType()].push({ id: uid(), name });
+  save(); rerender();
+  toast(`"${name}" נוסף לאימון ${currentType()}`);
+  const input = $('#newExName'); if (input) input.focus();
+}
+
+/* ---- Drag & Drop (Pointer Events – עובד במגע ובעכבר) ---- */
+let drag = null;
+document.addEventListener('pointerdown', e => {
+  const h = e.target.closest('[data-handle]');
+  if (!h) return;
+  e.preventDefault();
+  const card = h.closest('.ex-card');
+  drag = { from: +h.dataset.handle, card, over: null };
+  card.classList.add('dragging');
+});
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const target = el && el.closest('#view-workout .ex-card');
+  document.querySelectorAll('.drop-target').forEach(c => c.classList.remove('drop-target'));
+  if (target && target !== drag.card) { target.classList.add('drop-target'); drag.over = +target.dataset.idx; }
+  else drag.over = null;
+  // גלילה אוטומטית ליד הקצוות
+  if (e.clientY < 90) window.scrollBy(0, -12);
+  else if (e.clientY > innerHeight - 140) window.scrollBy(0, 12);
+});
+document.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const { from, over } = drag;
+  drag = null;
+  if (over != null) moveExercise(from, over); else rerender();
+});
+
+/* ============================================================
+   §7  טיימר מנוחה
+   מבוסס על זמן סיום מוחלט – מדויק גם אם המסך כבה או עברת אפליקציה
+   ============================================================ */
+const timer = { endAt: 0, total: 0, iv: null, beeped: false };
+let audioCtx = null;
+
+function startTimer(sec) {
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  timer.total = sec;
+  timer.endAt = Date.now() + sec * 1000;
+  timer.beeped = false;
+  $('#timer').classList.add('show');
+  $('#timer').classList.remove('ended');
+  clearInterval(timer.iv);
+  timer.iv = setInterval(tickTimer, 250);
+  tickTimer();
+}
+function tickTimer() {
+  const left = (timer.endAt - Date.now()) / 1000;
+  $('#timerText').textContent = left > 0 ? fmtClock(left) : '+' + fmtClock(-left);
+  $('#timerBar').style.width = Math.min(100, Math.max(0, (1 - left / timer.total) * 100)) + '%';
+  if (left <= 0 && !timer.beeped) {
+    timer.beeped = true;
+    $('#timer').classList.add('ended');
+    if (state.settings.sound) beep();
+    if (navigator.vibrate) navigator.vibrate([300, 120, 300]);
+  }
+  if (left < -120) stopTimer(); // נסגר אוטומטית אחרי 2 דק׳ של חריגה
+}
+function stopTimer() {
+  clearInterval(timer.iv);
+  $('#timer').classList.remove('show', 'ended');
+}
+function beep() {
+  if (!audioCtx) return;
+  [0, 0.25, 0.5].forEach(t => {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = 880; o.type = 'sine';
+    g.gain.setValueAtTime(0.0001, audioCtx.currentTime + t);
+    g.gain.exponentialRampToValueAtTime(0.4, audioCtx.currentTime + t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + t + 0.2);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + 0.22);
+  });
+}
+
+// Wake Lock – המסך לא נכבה בזמן אימון (בדפדפנים שתומכים)
+let wakeLock = null;
+async function requestWakeLock() {
+  try { if ('wakeLock' in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request('screen'); wakeLock && wakeLock.addEventListener('release', () => wakeLock = null); } catch (e) {}
+}
+function releaseWakeLock() { try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.active) requestWakeLock();
+});
+
+/* ============================================================
+   §8  היסטוריית ביצועים
+   ============================================================ */
+RENDER.history = function () {
+  const el = $('#view-history');
+  const seg = `<div class="seg" style="margin-top:14px">
+    <button class="${ui.histMode === 'workouts' ? 'on' : ''}" data-act="histMode" data-m="workouts">לפי אימון</button>
+    <button class="${ui.histMode === 'exercise' ? 'on' : ''}" data-act="histMode" data-m="exercise">לפי תרגיל</button>
+  </div>`;
+
+  if (!state.workouts.length) {
+    el.innerHTML = seg + '<div class="empty">עוד אין אימונים שמורים.<br>סיים אימון ראשון והוא יופיע כאן.</div>';
+    return;
+  }
+
+  if (ui.histMode === 'workouts') {
+    const prs = prMap();
+    const ws = sortedWorkouts().reverse();
+    const totalVol = state.workouts.reduce((a, w) => a + workoutVolume(w), 0);
+    el.innerHTML = seg + `
+      <div class="summary-strip">
+        <div class="stat"><b>${state.workouts.length}</b><span>אימונים</span></div>
+        <div class="stat"><b>${state.workouts.filter(w => Date.now() - w.startedAt < 30 * 864e5).length}</b><span>ב-30 יום</span></div>
+        <div class="stat"><b>${fmtNum(round1(totalVol / 1000))}</b><span>נפח כולל (טון)</span></div>
+      </div>
+      ${ws.map((w, i) => {
+        const p = prs[w.id];
+        return `<details class="card w" ${i === 0 ? 'open' : ''}>
+          <summary>
+            <div class="row">
+              <span class="badge ${w.type}">${w.type}</span>
+              <b class="grow">${fmtDate(w.date)}</b>
+              ${p.size ? `<span class="badge pr">🏆 ${p.size}</span>` : ''}
+            </div>
+            <div class="small muted" style="margin-top:6px">
+              ${w.endedAt ? fmtDuration(w.endedAt - w.startedAt) + ' · ' : ''}${w.exercises.length} תרגילים · ${workoutSetCount(w)} סטים · ${fmtNum(Math.round(workoutVolume(w)))} ק"ג נפח
+            </div>
+          </summary>
+          <div class="w-lines">
+            ${w.exercises.map(e => `<div class="w-line">${p.has(e.exId) ? '🏆 ' : ''}<b>${esc(e.name)}</b><br><span class="sets-txt">${setsText(e.sets)}</span></div>`).join('')}
+            <div class="row" style="justify-content:flex-end;margin-top:8px">
+              <button class="btn sm danger" data-act="delWorkout" data-id="${w.id}">מחק אימון</button>
+            </div>
+          </div>
+        </details>`;
+      }).join('')}`;
+    return;
+  }
+
+  // לפי תרגיל
+  const list = allExercises();
+  if (!ui.histEx || !list.find(x => x.id === ui.histEx)) ui.histEx = (list.find(x => exerciseHistory(x.id).length) || list[0]).id;
+  const h = exerciseHistory(ui.histEx).reverse();
+  const best = h.length ? Math.max(...h.map(x => x.max)) : null;
+  const bestRm = h.length ? Math.max(...h.map(x => x.e1rm)) : null;
+  el.innerHTML = seg + `
+    <div style="margin:12px 0">${exerciseSelect('histEx', ui.histEx)}</div>
+    <div class="summary-strip">
+      <div class="stat"><b>${h.length}</b><span>אימונים</span></div>
+      <div class="stat"><b>${fmtNum(best)}</b><span>שיא משקל</span></div>
+      <div class="stat"><b>${fmtNum(bestRm && round1(bestRm))}</b><span>1RM משוער</span></div>
+    </div>
+    ${h.length ? `<div class="card"><table>
+      <tr><th>תאריך</th><th>סטים</th><th>מקס׳</th><th>נפח</th></tr>
+      ${h.map(x => `<tr>
+        <td>${shortDate(x.date)}${x.pr ? ' 🏆' : ''}</td>
+        <td><span class="sets-txt">${setsText(x.sets)}</span></td>
+        <td>${fmtNum(x.max)}</td>
+        <td>${fmtNum(Math.round(x.volume))}</td>
+      </tr>`).join('')}
+    </table></div>` : '<div class="empty">אין עדיין ביצועים לתרגיל הזה</div>'}`;
+};
+
+function exerciseSelect(key, value) {
+  const list = allExercises();
+  const group = (label, items) => items.length ? `<optgroup label="${label}">${items.map(x =>
+    `<option value="${x.id}" ${x.id === value ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : '';
+  return `<select data-select="${key}">
+    ${group('אימון A', list.filter(x => x.type === 'A' && !x.archived))}
+    ${group('אימון B', list.filter(x => x.type === 'B' && !x.archived))}
+    ${group('תרגילים שהוסרו', list.filter(x => x.archived))}
+  </select>`;
+}
+
+/* ============================================================
+   §9  מדידות גוף
+   ============================================================ */
+RENDER.measure = function () {
+  const el = $('#view-measure');
+  const ms = [...state.measurements].sort((a, b) => b.date.localeCompare(a.date));
+  const last = ms[0];
+  const lastDays = last ? Math.round((new Date(todayISO()) - new Date(last.date)) / 864e5) : null;
+
+  el.innerHTML = `
+    <h2>מדידה חדשה</h2>
+    ${last ? `<p class="small muted" style="margin-top:-4px">מדידה אחרונה לפני ${lastDays} ימים${lastDays >= 14 ? ' – הגיע הזמן למדוד שוב 📏' : ''}</p>` : ''}
+    <form class="card" data-form="measure">
+      <label class="f" style="margin-bottom:10px">תאריך<input type="date" name="date" value="${todayISO()}" required></label>
+      <div class="grid2">
+        ${MEASURE_FIELDS.map(f => `<label class="f">${f.label} (${f.unit})
+          <input inputmode="decimal" name="${f.k}" placeholder="${last && last[f.k] != null ? fmtNum(last[f.k]) : ''}"></label>`).join('')}
+      </div>
+      <button class="btn primary block" style="margin-top:12px" type="submit">שמור מדידה</button>
+    </form>
+
+    <h2>היסטוריית מדידות</h2>
+    ${ms.length ? `<div class="card tbl-scroll"><table>
+      <tr><th>תאריך</th>${MEASURE_FIELDS.map(f => `<th>${f.label}</th>`).join('')}<th></th></tr>
+      ${ms.map((m, i) => {
+        const prev = ms[i + 1];
+        return `<tr><td>${shortDate(m.date)}</td>${MEASURE_FIELDS.map(f => {
+          const v = m[f.k], pv = prev && prev[f.k];
+          let diff = '';
+          if (v != null && pv != null && v !== pv) {
+            const dlt = round1(v - pv);
+            diff = `<div dir="ltr" style="text-align:right" class="small ${dlt > 0 ? 'up' : 'down'}">${dlt > 0 ? '+' : ''}${dlt}</div>`;
+          }
+          return `<td>${fmtNum(v)}${diff}</td>`;
+        }).join('')}<td><button class="icon-btn danger" data-act="delMeasure" data-id="${m.id}" aria-label="מחק">🗑</button></td></tr>`;
+      }).join('')}
+    </table></div>
+    <p class="small muted">ירוק/אדום = שינוי לעומת המדידה הקודמת. את הגרפים תמצא בטאב "גרפים".</p>` : '<div class="empty">עוד אין מדידות</div>'}
+  `;
+};
+
+function submitMeasure(form) {
+  const fd = new FormData(form);
+  const m = { id: uid(), date: fd.get('date') || todayISO() };
+  let any = false;
+  MEASURE_FIELDS.forEach(f => { const v = num(fd.get(f.k)); m[f.k] = v; if (v != null) any = true; });
+  if (!any) return toast('הזן לפחות ערך אחד');
+  state.measurements.push(m);
+  save(); rerender(); toast('המדידה נשמרה ✔');
+}
+
+/* ============================================================
+   §10  גרפים – SVG בנוי ידנית (אין תלות בספריות / אינטרנט)
+   ============================================================ */
+/**
+ * @param {Array<{x:string,y:number}>} pts  x = תאריך ISO
+ * @param {{color?:string, bar?:boolean, colors?:string[]}} opt
+ */
+function svgChart(pts, opt = {}) {
+  if (!pts.length) return '<div class="empty">אין מספיק נתונים לגרף</div>';
+  const color = opt.color || '#4ade80';
+  const W = 340, H = 190, P = { l: 40, r: 12, t: 14, b: 26 };
+  const iw = W - P.l - P.r, ih = H - P.t - P.b;
+  const ys = pts.map(p => p.y);
+  let min = Math.min(...ys), max = Math.max(...ys);
+  if (opt.bar) min = 0;
+  if (min === max) { min -= 1; max += 1; }
+  const pad = (max - min) * 0.12;
+  if (!opt.bar) min -= pad;
+  max += pad;
+  const n = pts.length;
+  const slot = iw / n;
+  const X = i => opt.bar ? P.l + slot * (i + 0.5) : (n === 1 ? P.l + iw / 2 : P.l + (iw * i) / (n - 1));
+  const Y = v => P.t + ih * (1 - (v - min) / (max - min));
+  const gid = 'g' + Math.random().toString(36).slice(2, 8);
+
+  // קווי רשת + תוויות Y
+  let grid = '';
+  for (let i = 0; i <= 4; i++) {
+    const v = min + ((max - min) * i) / 4, y = Y(v);
+    grid += `<line class="grid" x1="${P.l}" x2="${W - P.r}" y1="${y}" y2="${y}"/>
+             <text x="${P.l - 6}" y="${y + 3}" text-anchor="end">${fmtNum(Math.abs(v) >= 100 ? Math.round(v) : round1(v))}</text>`;
+  }
+  // תוויות X – עד 6
+  const step = Math.max(1, Math.ceil(n / 6));
+  let xl = '';
+  pts.forEach((p, i) => {
+    if (i % step === 0 || i === n - 1) xl += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${shortDate(p.x)}</text>`;
+  });
+
+  let marks = '';
+  if (opt.bar) {
+    const bw = Math.max(3, Math.min(26, slot * 0.65));
+    marks = pts.map((p, i) => `<rect x="${X(i) - bw / 2}" y="${Y(p.y)}" width="${bw}" height="${Math.max(0, Y(min) - Y(p.y))}" rx="3"
+      fill="${(opt.colors && opt.colors[i]) || color}"><title>${shortDate(p.x)}: ${fmtNum(round1(p.y))}</title></rect>`).join('');
+  } else {
+    const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.y).toFixed(1)}`).join(' ');
+    const area = `${line} L${X(n - 1).toFixed(1)},${P.t + ih} L${X(0).toFixed(1)},${P.t + ih} Z`;
+    marks = `<defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stop-color="${color}" stop-opacity=".35"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+      ${n > 1 ? `<path d="${area}" fill="url(#${gid})"/><path d="${line}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+      ${pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.y)}" r="${n > 30 ? 2 : 3.5}" fill="${color}" stroke="#0f1115" stroke-width="1.5"><title>${shortDate(p.x)}: ${fmtNum(round1(p.y))}</title></circle>`).join('')}`;
+  }
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${grid}${xl}${marks}</svg>`;
+}
+
+function chartMeta(pts, unit) {
+  if (pts.length < 1) return '';
+  const first = pts[0].y, last = pts[pts.length - 1].y, d = round1(last - first);
+  return `<div class="chart-meta">
+    <span>התחלה: <b>${fmtNum(round1(first))}</b> ${unit}</span>
+    <span>נוכחי: <b>${fmtNum(round1(last))}</b> ${unit}</span>
+    <span dir="ltr" class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? '+' : ''}${fmtNum(d)}</span>
+  </div>`;
+}
+
+const segBtns = (act, cur, opts) => `<div class="seg">${opts.map(([v, l]) =>
+  `<button class="${cur === v ? 'on' : ''}" data-act="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
+
+RENDER.charts = function () {
+  const el = $('#view-charts');
+  const list = allExercises();
+  if (!ui.chEx || !list.find(x => x.id === ui.chEx)) ui.chEx = (list.find(x => exerciseHistory(x.id).length) || list[0] || {}).id;
+
+  // 1. התקדמות בתרגיל
+  const h = ui.chEx ? exerciseHistory(ui.chEx) : [];
+  const metricMap = { max: ['max', 'ק"ג'], e1rm: ['e1rm', 'ק"ג'], volume: ['volume', 'ק"ג'] };
+  const [mk, mu] = metricMap[ui.chMetric];
+  const exPts = h.map(x => ({ x: x.date, y: x[mk] }));
+
+  // 2. נפח אימון
+  const ws = sortedWorkouts().filter(w => ui.volFilter === 'all' || w.type === ui.volFilter);
+  const volPts = ws.map(w => ({ x: w.date, y: ui.volMetric === 'volume' ? workoutVolume(w) : workoutSetCount(w) }));
+  const volColors = ws.map(w => (w.type === 'A' ? '#38bdf8' : '#a78bfa'));
+
+  // 3. מדידות
+  const f = MEASURE_FIELDS.find(x => x.k === ui.mField);
+  const mPts = [...state.measurements].filter(m => m[f.k] != null)
+    .sort((a, b) => a.date.localeCompare(b.date)).map(m => ({ x: m.date, y: m[f.k] }));
+
+  el.innerHTML = `
+    <h2>התקדמות בתרגיל</h2>
+    <div class="card">
+      ${list.length ? exerciseSelect('chEx', ui.chEx) : ''}
+      <div style="margin:10px 0 4px">${segBtns('chMetric', ui.chMetric, [['max', 'משקל עבודה'], ['e1rm', '1RM משוער'], ['volume', 'נפח']])}</div>
+      ${chartMeta(exPts, mu)}
+      ${svgChart(exPts, { color: '#4ade80' })}
+    </div>
+
+    <h2>נפח אימון</h2>
+    <div class="card">
+      <div class="row wrap-row">
+        <div class="grow">${segBtns('volFilter', ui.volFilter, [['all', 'הכל'], ['A', 'A'], ['B', 'B']])}</div>
+        <div class="grow">${segBtns('volMetric', ui.volMetric, [['volume', 'ק"ג כולל'], ['sets', 'סטים']])}</div>
+      </div>
+      ${chartMeta(volPts, ui.volMetric === 'volume' ? 'ק"ג' : 'סטים')}
+      ${svgChart(volPts, { bar: true, colors: volColors })}
+      <p class="small muted" style="margin:6px 0 0"><span style="color:#38bdf8">■</span> אימון A &nbsp; <span style="color:#a78bfa">■</span> אימון B</p>
+    </div>
+
+    <h2>מדידות גוף</h2>
+    <div class="card">
+      <select data-select="mField">${MEASURE_FIELDS.map(x => `<option value="${x.k}" ${x.k === ui.mField ? 'selected' : ''}>${x.label} (${x.unit})</option>`).join('')}</select>
+      ${chartMeta(mPts, f.unit)}
+      ${svgChart(mPts, { color: ui.mField === 'weight' ? '#fbbf24' : '#38bdf8' })}
+    </div>
+  `;
+};
+
+/* ============================================================
+   §11  הגדרות + גיבוי
+   ============================================================ */
+RENDER.settings = function () {
+  const s = state.settings;
+  const size = (new Blob([localStorage.getItem(STORE_KEY) || '']).size / 1024).toFixed(1);
+  $('#view-settings').innerHTML = `
+    <h2>טיימר מנוחה</h2>
+    <div class="card">
+      <label class="f">זמן מנוחה ברירת מחדל (שניות)</label>
+      <div class="row" style="margin:6px 0 12px">
+        ${[60, 90, 120, 180].map(v => `<button class="btn sm grow ${s.rest === v ? 'primary' : ''}" data-act="setRest" data-v="${v}">${v}</button>`).join('')}
+        <input type="number" min="10" max="900" style="width:80px" data-setting="rest" value="${s.rest}">
+      </div>
+      <label class="row"><input type="checkbox" data-setting="autoRest" ${s.autoRest ? 'checked' : ''} style="width:22px;height:22px"> הפעל טיימר אוטומטית בסימון סט</label>
+      <label class="row" style="margin-top:10px"><input type="checkbox" data-setting="sound" ${s.sound ? 'checked' : ''} style="width:22px;height:22px"> צליל בסיום מנוחה</label>
+      <button class="btn sm" style="margin-top:12px" data-act="testTimer">נסה טיימר (10 שנ׳)</button>
+    </div>
+
+    <h2>גיבוי ושחזור</h2>
+    <div class="card">
+      <p class="small muted" style="margin-top:0">הנתונים נשמרים בדפדפן במכשיר הזה בלבד (${size}KB). מומלץ לייצא גיבוי מדי פעם – ולהעביר בין מכשירים.</p>
+      <div class="row">
+        <button class="btn grow" data-act="exportData">⬇ ייצוא JSON</button>
+        <button class="btn grow" data-act="importData">⬆ ייבוא JSON</button>
+      </div>
+    </div>
+
+    <h2>איפוס</h2>
+    <div class="card">
+      <div class="row wrap-row">
+        <button class="btn danger grow" data-act="resetPlans">שחזר תוכניות ברירת מחדל</button>
+        <button class="btn danger grow" data-act="resetAll">מחק את כל הנתונים</button>
+      </div>
+    </div>
+    <p class="small muted" style="text-align:center">FitLog · ${state.workouts.length} אימונים · ${state.measurements.length} מדידות</p>
+  `;
+};
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `fitlog-backup-${todayISO()}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+$('#importFile').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!data.plans || !Array.isArray(data.workouts)) throw new Error('bad');
+    if (!confirm(`לייבא גיבוי עם ${data.workouts.length} אימונים? הנתונים הנוכחיים יוחלפו.`)) return;
+    const d = defaultState();
+    state = { ...d, ...data, settings: { ...d.settings, ...(data.settings || {}) } };
+    save(); rerender(); toast('הגיבוי שוחזר ✔');
+  } catch (err) { toast('קובץ לא תקין'); }
+});
+
+/* ============================================================
+   §12  Event delegation + אתחול
+   ============================================================ */
+const actions = {
+  ...workoutActions,
+  tab: d => setTab(d.tab),
+  timerAdd: d => { timer.endAt += +d.s * 1000; timer.total = Math.max(timer.total + +d.s, 1); timer.beeped = Date.now() > timer.endAt; $('#timer').classList.toggle('ended', timer.beeped); tickTimer(); },
+  timerStop: () => stopTimer(),
+  histMode: d => { ui.histMode = d.m; rerender(); },
+  delWorkout: d => {
+    if (!confirm('למחוק את האימון לצמיתות?')) return;
+    state.workouts = state.workouts.filter(w => w.id !== d.id); save(); rerender();
+  },
+  delMeasure: d => {
+    if (!confirm('למחוק את המדידה?')) return;
+    state.measurements = state.measurements.filter(m => m.id !== d.id); save(); rerender();
+  },
+  chMetric: d => { ui.chMetric = d.v; rerender(); },
+  volFilter: d => { ui.volFilter = d.v; rerender(); },
+  volMetric: d => { ui.volMetric = d.v; rerender(); },
+  setRest: d => { state.settings.rest = +d.v; save(); rerender(); },
+  testTimer: () => startTimer(10),
+  exportData,
+  importData: () => $('#importFile').click(),
+  resetPlans: () => {
+    if (!confirm('לשחזר את תוכניות A/B המקוריות? תרגילים שהוספת יוסרו מהתוכנית (ההיסטוריה נשמרת).')) return;
+    state.plans = defaultState().plans; save(); rerender();
+  },
+  resetAll: () => {
+    if (!confirm('למחוק את כל האימונים, המדידות וההגדרות? לא ניתן לבטל.')) return;
+    state = defaultState(); save(); stopTimer(); rerender();
+  },
+};
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b || b.disabled) return;
+  const fn = actions[b.dataset.act];
+  if (fn) { e.preventDefault(); fn(b.dataset, b); }
+});
+
+// הקלדה בשדות סט – נשמר מיד בלי לרנדר מחדש (שומר פוקוס)
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.matches('[data-set]') && state.active) {
+    const s = ensureSets(t.dataset.ex)[+t.dataset.i];
+    s[t.dataset.k] = t.value.replace(',', '.');
+    save();
+  }
+});
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.matches('[data-select]')) { ui[t.dataset.select] = t.value; rerender(); }
+  if (t.matches('[data-setting]')) {
+    const k = t.dataset.setting;
+    state.settings[k] = t.type === 'checkbox' ? t.checked : Math.min(900, Math.max(10, +t.value || 90));
+    save(); rerender();
+  }
+});
+
+document.addEventListener('submit', e => {
+  const f = e.target.closest('[data-form]');
+  if (!f) return;
+  e.preventDefault();
+  if (f.dataset.form === 'addEx') addExercise($('#newExName').value);
+  if (f.dataset.form === 'measure') submitMeasure(f);
+});
+
+// עדכון שעון האימון בכותרת כל שנייה
+setInterval(() => {
+  const el = document.getElementById('elapsed');
+  if (el && state.active) el.textContent = fmtClock((Date.now() - state.active.startedAt) / 1000);
+}, 1000);
+
+// אתחול
+if (state.active) { ui.selType = state.active.type; requestWakeLock(); }
+setTab('workout');
+</script>
+</body>
+</html>

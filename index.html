@@ -1,0 +1,1606 @@
+<!doctype html>
+<html lang="he" dir="rtl" class="bg-ink-950">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0F19">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Forge</title>
+<!--
+╔══════════════════════════════════════════════════════════════════════╗
+║  FORGE · Personal Training Log                                       ║
+║  Stack: Alpine.js 3 · Tailwind CSS 3 (Play CDN) · Chart.js 4 · Lucide ║
+║                                                                      ║
+║  Architecture (one file, layered):                                   ║
+║   <head>   Design tokens (tailwind.config) + component classes       ║
+║   <body>   Views ─ Shell (sidebar / bottom nav / header)             ║
+║                  ─ Tabs: Home · History · Progress · Body            ║
+║                  ─ Live Workout overlay                              ║
+║                  ─ Sheets: Plan editor · Measure · Workout · Settings║
+║                            · Summary · Confirm · Toasts · Rest timer ║
+║   <script> Core   U (utils) · icon() · Storage · Sound · Wake        ║
+║            Stores db (domain + persistence) · ui · clock · timer     ║
+║            Comps  liveWorkout · planEditor · progressView ·          ║
+║                   bodyView · measureForm · Backup · Charts           ║
+╚══════════════════════════════════════════════════════════════════════╝
+-->
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+<script src="https://cdn.tailwindcss.com/3.4.16"></script>
+<script>
+  /* ───────────── Design tokens ───────────── */
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          ink: { 950: '#0B0F19', 900: '#10162A', 850: '#131A30', 800: '#182038', 700: '#212B47', 600: '#2C3858' },
+        },
+        fontFamily: { sans: ['Heebo', 'system-ui', 'sans-serif'] },
+        boxShadow: {
+          soft: 'inset 0 1px 0 0 rgba(255,255,255,0.04), 0 12px 32px -16px rgba(0,0,0,0.7)',
+          glow: '0 8px 28px -8px rgba(16,185,129,0.55)',
+          lift: '0 24px 60px -20px rgba(0,0,0,0.85)',
+        },
+      },
+    },
+  };
+</script>
+<style type="text/tailwindcss">
+  @layer base {
+    html { -webkit-tap-highlight-color: transparent; }
+    body { font-feature-settings: "tnum" 1; }
+    input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type=number] { -moz-appearance: textfield; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-thumb { background: #212B47; border-radius: 8px; }
+  }
+  @layer components {
+    .card        { @apply rounded-2xl border border-white/[0.06] bg-ink-900/80 shadow-soft; }
+    .btn         { @apply inline-flex items-center justify-center gap-2 rounded-xl h-11 px-4 text-sm font-semibold transition duration-150 active:scale-[.97] disabled:opacity-40 disabled:pointer-events-none select-none; }
+    .btn-primary { @apply bg-emerald-500 text-ink-950 hover:bg-emerald-400 shadow-glow; }
+    .btn-soft    { @apply bg-white/[0.05] text-slate-200 hover:bg-white/[0.09] border border-white/[0.06]; }
+    .btn-danger  { @apply bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 border border-rose-500/20; }
+    .icon-btn    { @apply inline-grid place-items-center h-10 w-10 rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] transition active:scale-95 disabled:opacity-25 disabled:pointer-events-none; }
+    .field       { @apply w-full h-12 rounded-xl bg-ink-800 border border-white/[0.06] px-4 text-[15px] text-white placeholder:text-slate-500 outline-none transition focus:border-emerald-500/60 focus:ring-4 focus:ring-emerald-500/10; }
+    .label       { @apply block text-xs font-medium text-slate-400 mb-1.5; }
+    .eyebrow     { @apply text-xs font-semibold text-slate-500; }
+    .seg         { @apply flex p-1 rounded-xl bg-ink-800/80 border border-white/[0.05] gap-1; }
+    .seg > button{ @apply flex-1 h-9 rounded-lg text-[13px] font-semibold text-slate-400 transition hover:text-slate-200; }
+    .seg > button.on { @apply bg-ink-600 text-white shadow-soft; }
+    .chip        { @apply inline-flex items-center gap-1 h-6 px-2 rounded-md text-[11px] font-bold; }
+    .set-input   { @apply w-full h-10 rounded-lg bg-ink-800 border border-transparent text-center text-[15px] font-semibold text-white placeholder:text-slate-600 outline-none transition focus:border-emerald-500/60 focus:bg-ink-700; }
+    .sheet-panel { @apply relative w-full lg:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-[28px] lg:rounded-3xl bg-ink-900 border border-white/10 shadow-lift; }
+  }
+</style>
+<style>
+  [x-cloak] { display: none !important; }
+  /* Motion – plain CSS so transitions work before Tailwind's JIT catches up */
+  .m-tab      { transition: opacity .32s ease, transform .32s cubic-bezier(.2,.8,.2,1); }
+  .m-tab-from { opacity: 0; transform: translateY(10px); }
+  .m-fade     { transition: opacity .22s ease; }
+  .m-fade-from{ opacity: 0; }
+  .m-sheet    { transition: transform .34s cubic-bezier(.2,.9,.25,1), opacity .34s ease; }
+  .m-sheet-from { transform: translateY(100%); }
+  @media (min-width: 1024px) { .m-sheet-from { transform: translateY(18px) scale(.98); opacity: 0; } }
+  .m-live     { transition: transform .38s cubic-bezier(.2,.9,.25,1); }
+  .m-live-from{ transform: translateY(100%); }
+  .m-pop      { transition: transform .25s cubic-bezier(.2,1.4,.4,1), opacity .2s ease; }
+  .m-pop-from { transform: translateY(12px) scale(.92); opacity: 0; }
+  @keyframes ping-soft { 0% { transform: scale(1); opacity: .55 } 100% { transform: scale(1.9); opacity: 0 } }
+  .ping-soft::after { content:""; position:absolute; inset:0; border-radius:inherit; background:inherit; animation: ping-soft 1.8s cubic-bezier(0,0,.2,1) infinite; z-index:-1; }
+  @keyframes rise { from { transform: translateY(14px) scale(.9); opacity: 0 } to { transform: none; opacity: 1 } }
+  .rise { animation: rise .55s cubic-bezier(.2,1.2,.4,1) both; }
+  .ring-track { transition: stroke-dashoffset .3s linear; }
+  .dragging { opacity: .9; transform: scale(1.02); box-shadow: 0 0 0 1px rgba(16,185,129,.5), 0 20px 40px -12px rgba(0,0,0,.8); z-index: 5; position: relative; }
+</style>
+
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+</head>
+
+<body x-data
+      :class="($store.ui.live || $store.ui.sheet) && 'overflow-hidden lg:overflow-auto'"
+      class="min-h-dvh bg-ink-950 font-sans text-slate-100 antialiased selection:bg-emerald-500/30">
+
+<!-- Ambient light -->
+<div aria-hidden="true" class="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+  <div class="absolute -top-40 right-[-10%] h-[420px] w-[420px] rounded-full bg-emerald-500/[0.07] blur-3xl"></div>
+  <div class="absolute top-1/3 left-[-15%] h-[380px] w-[380px] rounded-full bg-sky-500/[0.05] blur-3xl"></div>
+</div>
+
+<!-- ════════════════════════ SHELL: Desktop sidebar ════════════════════════ -->
+<aside class="fixed inset-y-0 right-0 z-30 hidden w-64 flex-col border-l border-white/5 bg-ink-900/50 p-5 backdrop-blur-xl lg:flex">
+  <div class="flex items-center gap-3 px-2">
+    <div class="grid h-10 w-10 place-items-center rounded-xl bg-emerald-500 text-ink-950 shadow-glow" x-html="icon('Dumbbell','h-5 w-5',2.4)"></div>
+    <div>
+      <p class="text-lg font-black tracking-tight">FORGE</p>
+      <p class="text-[11px] text-slate-500">יומן אימונים אישי</p>
+    </div>
+  </div>
+
+  <nav class="mt-10 space-y-1">
+    <template x-for="t in $store.ui.tabs" :key="t.id">
+      <button @click="$store.ui.go(t.id)"
+              class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition"
+              :class="$store.ui.tab === t.id ? 'bg-white/[0.07] text-white' : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'">
+        <span :class="$store.ui.tab === t.id ? 'text-emerald-400' : ''" x-html="icon(t.icon,'h-5 w-5')"></span>
+        <span x-text="t.label"></span>
+      </button>
+    </template>
+  </nav>
+
+  <div class="mt-auto space-y-3">
+    <template x-if="$store.db.data.active">
+      <button @click="$store.ui.live = true" class="card w-full border-emerald-500/30 p-4 text-right transition hover:border-emerald-500/50">
+        <p class="eyebrow !text-emerald-400">אימון פעיל</p>
+        <p class="mt-1 text-2xl font-extrabold tabular-nums" x-text="$store.db.elapsed"></p>
+        <p class="mt-1 text-xs text-slate-400">לחץ כדי לחזור לאימון</p>
+      </button>
+    </template>
+    <button @click="$store.ui.open('settings')" class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/[0.04] hover:text-slate-200">
+      <span x-html="icon('Settings2','h-5 w-5')"></span> הגדרות וגיבוי
+    </button>
+  </div>
+</aside>
+
+<!-- ════════════════════════ MAIN ════════════════════════ -->
+<main class="pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-14 lg:pr-64">
+  <header class="sticky top-0 z-20 border-b border-white/5 bg-ink-950/70 backdrop-blur-xl">
+    <div class="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 lg:px-8">
+      <div class="min-w-0">
+        <p class="truncate text-xs text-slate-500" x-text="$store.ui.subtitle"></p>
+        <h1 class="truncate text-xl font-extrabold tracking-tight" x-text="$store.ui.title"></h1>
+      </div>
+      <button class="icon-btn lg:hidden" @click="$store.ui.open('settings')" aria-label="הגדרות" x-html="icon('Settings2')"></button>
+    </div>
+  </header>
+
+  <div class="mx-auto max-w-5xl px-4 pt-5 lg:px-8 lg:pt-8">
+
+    <!-- ──────────────── TAB: HOME ──────────────── -->
+    <section x-show="$store.ui.tab === 'home'" x-transition:enter="m-tab" x-transition:enter-start="m-tab-from">
+
+      <!-- Resume active workout -->
+      <template x-if="$store.db.data.active">
+        <button @click="$store.ui.live = true"
+                class="card mb-5 flex w-full items-center gap-4 border-emerald-500/25 bg-gradient-to-l from-emerald-500/[0.12] to-transparent p-4 text-right transition hover:border-emerald-500/50">
+          <span class="ping-soft relative isolate grid h-12 w-12 place-items-center rounded-2xl bg-emerald-500 text-ink-950" x-html="icon('Activity','h-6 w-6',2.4)"></span>
+          <span class="flex-1">
+            <span class="block text-xs font-semibold text-emerald-400">אימון בתהליך</span>
+            <span class="block text-lg font-bold">אימון <span x-text="$store.db.data.active.type"></span> · <span class="tabular-nums" x-text="$store.db.elapsed"></span></span>
+          </span>
+          <span class="flex items-center gap-1 text-sm font-semibold text-emerald-400">המשך <span x-html="icon('ChevronLeft','h-4 w-4')"></span></span>
+        </button>
+      </template>
+
+      <!-- KPIs -->
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <template x-for="k in $store.db.kpis" :key="k.label">
+          <div class="card p-4">
+            <div class="flex items-center justify-between">
+              <span class="eyebrow" x-text="k.label"></span>
+              <span class="grid h-8 w-8 place-items-center rounded-lg" :class="k.tint" x-html="icon(k.icon,'h-4 w-4')"></span>
+            </div>
+            <p class="mt-3 text-3xl font-extrabold tracking-tight tabular-nums" x-text="k.value"></p>
+            <p class="mt-0.5 text-xs text-slate-500" x-text="k.hint"></p>
+          </div>
+        </template>
+      </div>
+
+      <!-- Week strip -->
+      <div class="card mt-3 p-4">
+        <div class="mb-3 flex items-center justify-between">
+          <span class="eyebrow">7 הימים האחרונים</span>
+          <span class="text-xs text-slate-500"><span class="font-semibold text-slate-300" x-text="$store.db.last7.filter(d => d.type).length"></span> אימונים</span>
+        </div>
+        <div class="grid grid-cols-7 gap-2">
+          <template x-for="d in $store.db.last7" :key="d.iso">
+            <div class="flex flex-col items-center gap-1.5">
+              <span class="text-[11px] font-medium" :class="d.today ? 'text-white' : 'text-slate-500'" x-text="d.letter"></span>
+              <span class="grid h-10 w-full max-w-[44px] place-items-center rounded-xl text-xs font-black transition"
+                    :class="d.type === 'A' ? 'bg-emerald-500 text-ink-950 shadow-glow' : d.type === 'B' ? 'bg-sky-400 text-ink-950' : d.today ? 'border border-dashed border-white/20 text-slate-500' : 'bg-ink-800 text-slate-600'"
+                    x-text="d.type || d.day"></span>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Programs -->
+      <div class="mb-3 mt-8 flex items-end justify-between">
+        <div>
+          <p class="eyebrow">התוכנית שלך</p>
+          <h2 class="mt-1 text-lg font-bold">בחר אימון</h2>
+        </div>
+        <p class="text-xs text-slate-400">הבא בתור: <span class="font-bold text-emerald-400" x-text="'אימון ' + $store.db.nextType"></span></p>
+      </div>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <template x-for="t in ['A','B']" :key="t">
+          <article class="card relative overflow-hidden p-5 transition"
+                   :class="$store.db.nextType === t && !$store.db.data.active ? 'border-emerald-500/30' : ''">
+            <div aria-hidden="true" class="pointer-events-none absolute -left-6 -top-10 select-none text-[150px] font-black leading-none opacity-[0.04]" x-text="t"></div>
+            <div class="flex items-start gap-3">
+              <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-xl font-black"
+                    :class="t === 'A' ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30' : 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30'" x-text="t"></span>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <h3 class="text-lg font-bold" x-text="'אימון ' + t"></h3>
+                  <span x-show="$store.db.nextType === t" class="chip bg-emerald-500/15 text-emerald-300">הבא בתור</span>
+                </div>
+                <p class="text-sm text-slate-400" x-text="$store.db.focus[t]"></p>
+              </div>
+              <button class="icon-btn -ml-2 -mt-1" @click="$store.ui.open('plan', t)" :aria-label="'ערוך אימון ' + t" x-html="icon('PencilLine','h-[18px] w-[18px]')"></button>
+            </div>
+
+            <ol class="mt-4 space-y-1.5">
+              <template x-for="(ex, i) in $store.db.plan(t)" :key="ex.id">
+                <li class="flex items-center gap-3 text-sm">
+                  <span class="w-5 text-center text-xs font-bold text-slate-600 tabular-nums" x-text="i + 1"></span>
+                  <span class="flex-1 truncate text-slate-200" x-text="ex.name"></span>
+                  <span dir="ltr" class="text-xs text-slate-500 tabular-nums" x-text="$store.db.lastTop(ex.id)"></span>
+                </li>
+              </template>
+            </ol>
+
+            <div class="mt-5 flex items-center gap-3 border-t border-white/5 pt-4">
+              <p class="flex-1 text-xs text-slate-500" x-text="$store.db.lastOfLabel(t)"></p>
+              <button class="btn btn-primary"
+                      :disabled="$store.db.data.active && $store.db.data.active.type !== t"
+                      @click="$store.ui.startWorkout(t)">
+                <span x-html="icon($store.db.data.active?.type === t ? 'ArrowLeft' : 'Play','h-4 w-4',2.6)"></span>
+                <span x-text="$store.db.data.active?.type === t ? 'חזור לאימון' : 'התחל אימון'"></span>
+              </button>
+            </div>
+          </article>
+        </template>
+      </div>
+
+      <!-- Recent PRs -->
+      <div class="mb-3 mt-8">
+        <p class="eyebrow">שיאים אחרונים</p>
+      </div>
+      <div class="card divide-y divide-white/5">
+        <template x-for="pr in $store.db.recentPRs" :key="pr.key">
+          <div class="flex items-center gap-3 p-4">
+            <span class="grid h-9 w-9 place-items-center rounded-xl bg-amber-400/10 text-amber-300" x-html="icon('Trophy','h-[18px] w-[18px]')"></span>
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-sm font-semibold" x-text="pr.name"></p>
+              <p class="text-xs text-slate-500" x-text="U.dateShort(pr.date)"></p>
+            </div>
+            <p class="text-sm font-bold tabular-nums"><span x-text="U.fmt(pr.w)"></span> <span class="text-xs font-medium text-slate-500">ק״ג</span></p>
+          </div>
+        </template>
+        <p x-show="!$store.db.recentPRs.length" class="p-6 text-center text-sm text-slate-500">שיאים חדשים יופיעו כאן כשתעלה במשקל 🏆</p>
+      </div>
+    </section>
+
+    <!-- ──────────────── TAB: HISTORY ──────────────── -->
+    <section x-show="$store.ui.tab === 'history'" x-cloak x-transition:enter="m-tab" x-transition:enter-start="m-tab-from">
+      <template x-if="!$store.db.data.workouts.length">
+        <div class="card flex flex-col items-center px-6 py-16 text-center">
+          <span class="grid h-14 w-14 place-items-center rounded-2xl bg-ink-800 text-slate-400" x-html="icon('CalendarClock','h-7 w-7')"></span>
+          <p class="mt-4 font-semibold">עוד אין אימונים</p>
+          <p class="mt-1 text-sm text-slate-500">סיים את האימון הראשון שלך והוא יופיע כאן.</p>
+          <button class="btn btn-primary mt-6" @click="$store.ui.go('home')">לתוכנית האימונים</button>
+        </div>
+      </template>
+
+      <template x-for="g in $store.db.historyGroups" :key="g.key">
+        <div class="mb-7">
+          <div class="mb-2.5 flex items-center justify-between px-1">
+            <h3 class="text-sm font-bold text-slate-300" x-text="g.label"></h3>
+            <span class="text-xs text-slate-500" x-text="g.items.length + ' אימונים'"></span>
+          </div>
+          <div class="grid gap-2.5 lg:grid-cols-2">
+            <template x-for="w in g.items" :key="w.id">
+              <button class="card group w-full p-4 text-right transition hover:border-white/10 hover:bg-ink-850" @click="$store.ui.open('workout', w.id)">
+                <div class="flex items-center gap-3">
+                  <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-base font-black"
+                        :class="w.type === 'A' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-sky-500/15 text-sky-300'" x-text="w.type"></span>
+                  <div class="min-w-0 flex-1">
+                    <p class="font-semibold" x-text="U.dateLong(w.date)"></p>
+                    <p class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
+                      <span class="inline-flex items-center gap-1"><span x-html="icon('Clock3','h-3.5 w-3.5')"></span><span x-text="U.duration(w.endedAt - w.startedAt)"></span></span>
+                      <span class="inline-flex items-center gap-1"><span x-html="icon('Layers','h-3.5 w-3.5')"></span><span x-text="U.setCount(w) + ' סטים'"></span></span>
+                      <span class="inline-flex items-center gap-1"><span x-html="icon('Weight','h-3.5 w-3.5')"></span><span x-text="U.fmt(U.wVolume(w),0) + ' ק״ג'"></span></span>
+                    </p>
+                  </div>
+                  <span x-show="($store.db.prIndex[w.id] || []).length" class="chip bg-amber-400/10 text-amber-300">
+                    <span x-html="icon('Trophy','h-3 w-3')"></span><span x-text="($store.db.prIndex[w.id] || []).length"></span>
+                  </span>
+                  <span class="text-slate-600 transition group-hover:-translate-x-0.5 group-hover:text-slate-400" x-html="icon('ChevronLeft','h-5 w-5')"></span>
+                </div>
+                <div class="mt-3 flex flex-wrap gap-1.5">
+                  <template x-for="e in w.exercises" :key="e.exId">
+                    <span class="rounded-md bg-white/[0.04] px-2 py-1 text-[11px] text-slate-400" x-text="e.name"></span>
+                  </template>
+                </div>
+              </button>
+            </template>
+          </div>
+        </div>
+      </template>
+    </section>
+
+    <!-- ──────────────── TAB: PROGRESS ──────────────── -->
+    <section x-show="$store.ui.tab === 'progress'" x-cloak x-data="progressView" x-effect="draw()"
+             x-transition:enter="m-tab" x-transition:enter-start="m-tab-from">
+
+      <div class="card p-4 lg:p-5">
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div class="relative flex-1">
+            <select x-model="exId" class="field appearance-none pl-10 font-semibold">
+              <optgroup label="אימון A"><template x-for="e in groups.A" :key="e.id"><option :value="e.id" x-text="e.name" :selected="e.id === exId"></option></template></optgroup>
+              <optgroup label="אימון B"><template x-for="e in groups.B" :key="e.id"><option :value="e.id" x-text="e.name" :selected="e.id === exId"></option></template></optgroup>
+              <optgroup label="תרגילים שהוסרו" x-show="groups.archived.length"><template x-for="e in groups.archived" :key="e.id"><option :value="e.id" x-text="e.name" :selected="e.id === exId"></option></template></optgroup>
+            </select>
+            <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" x-html="icon('ChevronsUpDown','h-4 w-4')"></span>
+          </div>
+          <div class="seg lg:w-80">
+            <button :class="metric === 'max' && 'on'" @click="metric = 'max'">משקל עבודה</button>
+            <button :class="metric === 'e1rm' && 'on'" @click="metric = 'e1rm'">1RM משוער</button>
+            <button :class="metric === 'volume' && 'on'" @click="metric = 'volume'">נפח</button>
+          </div>
+        </div>
+
+        <div class="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <template x-for="k in kpis" :key="k.label">
+            <div class="rounded-xl bg-ink-800/70 p-3">
+              <p class="text-[11px] text-slate-500" x-text="k.label"></p>
+              <p class="mt-0.5 text-lg font-extrabold tabular-nums" :class="k.cls || ''" x-text="k.value"></p>
+            </div>
+          </template>
+        </div>
+
+        <div class="relative mt-5 h-64 lg:h-72" x-show="history.length">
+          <canvas id="exChart"></canvas>
+        </div>
+        <div x-show="!history.length" class="mt-5 grid h-48 place-items-center rounded-xl border border-dashed border-white/10 text-sm text-slate-500">
+          אין עדיין ביצועים לתרגיל הזה
+        </div>
+      </div>
+
+      <div class="mt-4 grid gap-4 lg:grid-cols-5">
+        <!-- Volume -->
+        <div class="card p-4 lg:col-span-3 lg:p-5">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <p class="eyebrow">נפח אימון כולל</p>
+              <p class="mt-1 text-xs text-slate-500">משקל × חזרות, בק״ג</p>
+            </div>
+            <div class="seg w-44">
+              <button :class="volMode === 'session' && 'on'" @click="volMode = 'session'">אימונים</button>
+              <button :class="volMode === 'week' && 'on'" @click="volMode = 'week'">שבועות</button>
+            </div>
+          </div>
+          <div class="relative mt-4 h-60" x-show="$store.db.data.workouts.length"><canvas id="volChart"></canvas></div>
+          <div x-show="!$store.db.data.workouts.length" class="mt-4 grid h-44 place-items-center rounded-xl border border-dashed border-white/10 text-sm text-slate-500">אין עדיין אימונים</div>
+          <div class="mt-3 flex gap-4 text-xs text-slate-400">
+            <span class="inline-flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-sm bg-emerald-500"></i>אימון A</span>
+            <span class="inline-flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-sm bg-sky-400"></i>אימון B</span>
+          </div>
+        </div>
+
+        <!-- Exercise log -->
+        <div class="card overflow-hidden lg:col-span-2">
+          <div class="flex items-center justify-between p-4 pb-2 lg:p-5 lg:pb-2">
+            <p class="eyebrow">יומן ביצועים</p>
+            <span class="text-xs text-slate-500" x-text="history.length + ' אימונים'"></span>
+          </div>
+          <div class="max-h-80 divide-y divide-white/5 overflow-y-auto">
+            <template x-for="h in history.slice().reverse()" :key="h.id">
+              <div class="flex items-start gap-3 px-4 py-3 lg:px-5">
+                <div class="w-12 shrink-0 pt-0.5">
+                  <p class="text-sm font-bold tabular-nums" x-text="U.dateTiny(h.date)"></p>
+                  <p x-show="h.pr" class="mt-0.5 text-amber-300" x-html="icon('Trophy','h-3.5 w-3.5')"></p>
+                </div>
+                <div class="flex flex-1 flex-wrap gap-1" dir="ltr" style="justify-content:flex-end">
+                  <template x-for="(s, i) in h.sets" :key="i">
+                    <span class="rounded-md bg-white/[0.05] px-1.5 py-0.5 text-xs font-medium tabular-nums text-slate-300" x-text="U.fmt(s.w) + '×' + s.r"></span>
+                  </template>
+                </div>
+              </div>
+            </template>
+            <p x-show="!history.length" class="p-6 text-center text-sm text-slate-500">—</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ──────────────── TAB: BODY ──────────────── -->
+    <section x-show="$store.ui.tab === 'body'" x-cloak x-data="bodyView" x-effect="draw()"
+             x-transition:enter="m-tab" x-transition:enter-start="m-tab-from">
+
+      <div class="mb-4 flex items-center justify-between gap-3">
+        <p class="text-sm text-slate-400" x-text="reminder"></p>
+        <button class="btn btn-primary shrink-0" @click="$store.ui.open('measure')">
+          <span x-html="icon('Plus','h-4 w-4',2.6)"></span> מדידה חדשה
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-6">
+        <template x-for="f in FIELDS" :key="f.k">
+          <button @click="metric = f.k"
+                  class="card p-4 text-right transition"
+                  :class="metric === f.k ? '!border-emerald-500/40 bg-emerald-500/[0.06]' : 'hover:border-white/10'">
+            <p class="text-xs text-slate-400" x-text="f.label"></p>
+            <p class="mt-1 text-2xl font-extrabold tabular-nums">
+              <span x-text="U.fmt(latest(f.k))"></span><span class="mr-1 text-xs font-medium text-slate-500" x-text="f.unit"></span>
+            </p>
+            <p class="mt-1 h-4 text-xs font-semibold tabular-nums" dir="ltr" style="text-align:right"
+               :class="delta(f.k) == null || delta(f.k) === 0 ? 'text-slate-600' : (delta(f.k) > 0) === (f.k === 'arm' || f.k === 'chest') ? 'text-emerald-400' : 'text-rose-400'"
+               x-text="delta(f.k) == null ? '' : (delta(f.k) > 0 ? '▲ +' : delta(f.k) < 0 ? '▼ ' : '') + U.fmt(delta(f.k))"></p>
+          </button>
+        </template>
+      </div>
+
+      <div class="card mt-4 p-4 lg:p-5">
+        <div class="flex items-center justify-between">
+          <p class="eyebrow" x-text="'מגמה · ' + field.label"></p>
+          <p class="text-xs text-slate-500" x-text="points.length + ' מדידות'"></p>
+        </div>
+        <div class="relative mt-4 h-60" x-show="points.length"><canvas id="bodyChart"></canvas></div>
+        <div x-show="!points.length" class="mt-4 grid h-44 place-items-center rounded-xl border border-dashed border-white/10 text-sm text-slate-500">הוסף מדידה כדי לראות מגמה</div>
+      </div>
+
+      <div class="mb-3 mt-8"><p class="eyebrow">היסטוריית מדידות</p></div>
+      <div class="card overflow-x-auto">
+        <table class="w-full min-w-[560px] text-sm">
+          <thead>
+            <tr class="text-xs text-slate-500">
+              <th class="px-4 py-3 text-right font-medium">תאריך</th>
+              <template x-for="f in FIELDS" :key="f.k"><th class="px-3 py-3 text-right font-medium" x-text="f.label"></th></template>
+              <th class="w-12"></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-white/5">
+            <template x-for="m in rows" :key="m.id">
+              <tr class="tabular-nums">
+                <td class="px-4 py-3 font-semibold" x-text="U.dateShort(m.date)"></td>
+                <template x-for="f in FIELDS" :key="f.k"><td class="px-3 py-3 text-slate-300" x-text="U.fmt(m[f.k])"></td></template>
+                <td class="px-2"><button class="icon-btn h-8 w-8 hover:!text-rose-300" @click="remove(m)" aria-label="מחק" x-html="icon('Trash2','h-4 w-4')"></button></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+        <p x-show="!rows.length" class="p-6 text-center text-sm text-slate-500">עוד לא נשמרו מדידות</p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- ════════════════════════ SHELL: Mobile bottom nav ════════════════════════ -->
+<nav class="fixed inset-x-0 bottom-0 z-30 border-t border-white/5 bg-ink-950/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
+  <!-- Active-workout mini bar -->
+  <template x-if="$store.db.data.active">
+    <button @click="$store.ui.live = true" class="absolute inset-x-3 -top-14 flex h-12 items-center gap-3 rounded-2xl bg-emerald-500 px-4 text-ink-950 shadow-glow">
+      <span x-html="icon('Activity','h-5 w-5',2.4)"></span>
+      <span class="flex-1 text-right text-sm font-bold">אימון <span x-text="$store.db.data.active.type"></span> פעיל</span>
+      <span class="text-sm font-extrabold tabular-nums" x-text="$store.timer.running ? 'מנוחה ' + $store.timer.label : $store.db.elapsed"></span>
+      <span x-html="icon('ChevronUp','h-5 w-5',2.4)"></span>
+    </button>
+  </template>
+  <div class="grid h-16 grid-cols-4">
+    <template x-for="t in $store.ui.tabs" :key="t.id">
+      <button @click="$store.ui.go(t.id)" class="relative flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition"
+              :class="$store.ui.tab === t.id ? 'text-white' : 'text-slate-500'">
+        <span class="absolute top-0 h-0.5 w-8 rounded-full bg-emerald-400 transition-opacity" :class="$store.ui.tab === t.id ? 'opacity-100' : 'opacity-0'"></span>
+        <span :class="$store.ui.tab === t.id && 'text-emerald-400'" x-html="icon(t.icon,'h-[22px] w-[22px]')"></span>
+        <span x-text="t.label"></span>
+      </button>
+    </template>
+  </div>
+</nav>
+
+<!-- ════════════════════════ LIVE WORKOUT ════════════════════════ -->
+<div x-data="liveWorkout" x-show="$store.ui.live && a" x-cloak
+     x-transition:enter="m-live" x-transition:enter-start="m-live-from"
+     x-transition:leave="m-live" x-transition:leave-end="m-live-from"
+     class="fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-ink-950 lg:pr-64">
+  <template x-if="a">
+    <div>
+      <!-- Live header -->
+      <header class="sticky top-0 z-10 border-b border-white/5 bg-ink-950/85 backdrop-blur-xl">
+        <div class="mx-auto flex h-16 max-w-2xl items-center gap-2 px-3">
+          <button class="icon-btn" @click="$store.ui.live = false" aria-label="מזער" x-html="icon('ChevronDown','h-6 w-6')"></button>
+          <div class="flex-1 text-center">
+            <p class="text-[11px] font-semibold text-slate-500" x-text="'אימון ' + type"></p>
+            <p class="text-lg font-extrabold tabular-nums leading-tight" x-text="$store.db.elapsed"></p>
+          </div>
+          <button class="btn btn-primary h-10 px-4" @click="finish()">סיום</button>
+        </div>
+        <div class="h-0.5 bg-white/5"><div class="h-full bg-emerald-400 transition-all duration-500" :style="'width:' + (stats.total ? stats.done / stats.total * 100 : 0) + '%'"></div></div>
+      </header>
+
+      <div class="mx-auto max-w-2xl space-y-4 px-3 pb-44 pt-4">
+        <div class="grid grid-cols-3 gap-2">
+          <div class="card p-3 text-center"><p class="text-xl font-extrabold tabular-nums" x-text="stats.done + '/' + stats.total"></p><p class="text-[11px] text-slate-500">סטים</p></div>
+          <div class="card p-3 text-center"><p class="text-xl font-extrabold tabular-nums" x-text="U.fmt(stats.volume, 0)"></p><p class="text-[11px] text-slate-500">נפח (ק״ג)</p></div>
+          <div class="card p-3 text-center"><p class="text-xl font-extrabold tabular-nums" x-text="stats.exDone + '/' + plan.length"></p><p class="text-[11px] text-slate-500">תרגילים</p></div>
+        </div>
+
+        <template x-for="(ex, ei) in plan" :key="ex.id">
+          <section class="card overflow-hidden transition" :class="isComplete(ex.id) && '!border-emerald-500/25'">
+            <div class="flex items-center gap-3 p-4 pb-2">
+              <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-black transition"
+                    :class="isComplete(ex.id) ? 'bg-emerald-500 text-ink-950' : 'bg-ink-700 text-slate-400'"
+                    x-html="isComplete(ex.id) ? icon('Check','h-4 w-4',3) : (ei + 1)"></span>
+              <div class="min-w-0 flex-1">
+                <h3 class="truncate font-bold" x-text="ex.name"></h3>
+                <p class="truncate text-xs text-slate-500" x-text="prevLabel(ex.id)"></p>
+              </div>
+              <button class="icon-btn h-8 w-8" :disabled="ei === 0" @click="$store.db.move(type, ei, ei - 1)" aria-label="הזז למעלה" x-html="icon('ChevronUp','h-4 w-4')"></button>
+              <button class="icon-btn h-8 w-8" :disabled="ei === plan.length - 1" @click="$store.db.move(type, ei, ei + 1)" aria-label="הזז למטה" x-html="icon('ChevronDown','h-4 w-4')"></button>
+            </div>
+
+            <div class="px-2 pb-2">
+              <div class="grid grid-cols-[2.25rem_1fr_4.5rem_4.5rem_2.75rem] items-center gap-1.5 px-2 pb-1 text-[11px] font-semibold text-slate-500">
+                <span class="text-center">סט</span><span class="text-center">קודם</span><span class="text-center">ק״ג</span><span class="text-center">חזרות</span><span></span>
+              </div>
+              <template x-for="(s, si) in setsOf(ex.id)" :key="si">
+                <div class="grid grid-cols-[2.25rem_1fr_4.5rem_4.5rem_2.75rem] items-center gap-1.5 rounded-xl px-2 py-1 transition-colors"
+                     :class="s.done && 'bg-emerald-500/[0.09]'">
+                  <span class="text-center text-sm font-bold tabular-nums" :class="s.done ? 'text-emerald-400' : 'text-slate-400'" x-text="si + 1"></span>
+                  <button dir="ltr" class="truncate text-center text-xs font-medium tabular-nums text-slate-500 hover:text-slate-300" @click="fillPrev(ex.id, si)" x-text="prevSet(ex.id, si)"></button>
+                  <input class="set-input" :class="s.done && '!bg-transparent !text-emerald-300'" inputmode="decimal" x-model="s.w" :placeholder="prevVal(ex.id, si, 'w')" @focus="$event.target.select()">
+                  <input class="set-input" :class="s.done && '!bg-transparent !text-emerald-300'" inputmode="numeric" x-model="s.r" :placeholder="prevVal(ex.id, si, 'r')" @focus="$event.target.select()">
+                  <button class="grid h-10 w-10 place-items-center rounded-lg transition active:scale-90"
+                          :class="s.done ? 'bg-emerald-500 text-ink-950 shadow-glow' : 'bg-ink-700 text-slate-400 hover:bg-ink-600'"
+                          @click="check(ex.id, si)" aria-label="סמן סט" x-html="icon('Check','h-5 w-5',3)"></button>
+                </div>
+              </template>
+              <div class="mt-1 flex gap-2 px-2 pb-2">
+                <button class="btn btn-soft h-9 flex-1 text-xs" @click="$store.db.addSet(ex.id)"><span x-html="icon('Plus','h-4 w-4')"></span> הוסף סט</button>
+                <button class="btn btn-soft h-9 px-3 text-xs" :disabled="!setsOf(ex.id).length" @click="$store.db.removeSet(ex.id)" aria-label="הסר סט אחרון"><span x-html="icon('Minus','h-4 w-4')"></span></button>
+              </div>
+            </div>
+          </section>
+        </template>
+
+        <form class="card p-4" @submit.prevent="addExercise()">
+          <p class="mb-2 text-xs text-slate-400">הוספת תרגיל קבוע לאימון <span x-text="type"></span> (יישמר גם לפעמים הבאות)</p>
+          <div class="flex gap-2">
+            <input class="field" x-model="newName" placeholder="לדוגמה: לחיצת כתפיים">
+            <button class="btn btn-soft h-12 w-12 shrink-0 px-0" type="submit" aria-label="הוסף" x-html="icon('Plus','h-5 w-5')"></button>
+          </div>
+        </form>
+
+        <button class="btn btn-danger w-full" @click="discard()"><span x-html="icon('Trash2','h-4 w-4')"></span> בטל אימון</button>
+      </div>
+    </div>
+  </template>
+</div>
+
+<!-- ════════════════════════ REST TIMER ════════════════════════ -->
+<div x-data x-show="$store.timer.running" x-cloak
+     x-transition:enter="m-pop" x-transition:enter-start="m-pop-from" x-transition:leave="m-pop" x-transition:leave-end="m-pop-from"
+     class="pointer-events-none fixed inset-x-0 z-[45] flex justify-center px-4 lg:pr-64"
+     :class="$store.ui.live ? 'bottom-[calc(1.25rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(8.5rem+env(safe-area-inset-bottom))] lg:bottom-8'">
+  <div class="pointer-events-auto flex items-center gap-2 rounded-full border border-white/10 bg-ink-800/95 p-2 pl-3 shadow-lift backdrop-blur-xl">
+    <div class="relative h-14 w-14">
+      <svg viewBox="0 0 56 56" class="h-14 w-14 -rotate-90">
+        <circle cx="28" cy="28" r="24" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="4"/>
+        <circle class="ring-track" cx="28" cy="28" r="24" fill="none" stroke="#10B981" stroke-width="4" stroke-linecap="round"
+                stroke-dasharray="150.8" :stroke-dashoffset="150.8 * $store.timer.progress"/>
+      </svg>
+      <span class="absolute inset-0 grid place-items-center text-emerald-400" x-html="icon('Timer','h-5 w-5')"></span>
+    </div>
+    <div class="min-w-[76px] text-center">
+      <p class="text-[10px] font-semibold text-slate-500">מנוחה</p>
+      <p class="text-2xl font-extrabold leading-none tabular-nums" x-text="$store.timer.label"></p>
+    </div>
+    <button class="icon-btn h-11 w-11 rounded-full bg-white/5 text-xs font-bold text-slate-200" @click="$store.timer.add(-15)">‎-15</button>
+    <button class="icon-btn h-11 w-11 rounded-full bg-white/5 text-xs font-bold text-slate-200" @click="$store.timer.add(15)">‎+15</button>
+    <button class="icon-btn h-11 w-11 rounded-full bg-emerald-500 text-ink-950 hover:bg-emerald-400 hover:text-ink-950" @click="$store.timer.stop()" aria-label="דלג" x-html="icon('SkipForward','h-5 w-5',2.4)"></button>
+  </div>
+</div>
+
+<!-- ════════════════════════ SHEET: Plan editor ════════════════════════ -->
+<div x-data="planEditor" class="fixed inset-0 z-50 flex items-end justify-center lg:items-center lg:p-6" :class="!open && 'pointer-events-none'" x-cloak>
+  <div x-show="open" x-transition:enter="m-fade" x-transition:enter-start="m-fade-from" x-transition:leave="m-fade" x-transition:leave-end="m-fade-from"
+       class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="$store.ui.close()"></div>
+  <div x-show="open" x-transition:enter="m-sheet" x-transition:enter-start="m-sheet-from" x-transition:leave="m-sheet" x-transition:leave-end="m-sheet-from"
+       class="sheet-panel" @keydown.escape.window="open && $store.ui.close()">
+    <div class="sticky top-0 z-10 bg-ink-900/95 px-5 pb-3 pt-3 backdrop-blur-xl">
+      <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/15 lg:hidden"></div>
+      <div class="flex items-center justify-between">
+        <div>
+          <p class="eyebrow">עריכת תוכנית</p>
+          <h2 class="text-xl font-extrabold" x-text="'אימון ' + type"></h2>
+        </div>
+        <button class="icon-btn" @click="$store.ui.close()" aria-label="סגור" x-html="icon('X')"></button>
+      </div>
+      <div class="seg mt-3">
+        <button :class="type === 'A' && 'on'" @click="type = 'A'">אימון A</button>
+        <button :class="type === 'B' && 'on'" @click="type = 'B'">אימון B</button>
+      </div>
+    </div>
+
+    <div class="px-5 pb-6">
+      <p class="mb-3 text-xs text-slate-500">גרור את <span class="inline-block align-middle" x-html="icon('GripVertical','h-3.5 w-3.5')"></span> כדי לשנות סדר, או השתמש בחיצים. הכל נשמר אוטומטית.</p>
+      <ul class="space-y-2">
+        <template x-for="(ex, i) in plan" :key="ex.id">
+          <li data-plan-row :data-index="i"
+              class="flex items-center gap-2 rounded-2xl border border-white/[0.06] bg-ink-800/80 p-2 pr-1 transition-shadow"
+              :class="dragId === ex.id && 'dragging'">
+            <span class="grid h-10 w-8 cursor-grab touch-none place-items-center text-slate-500 active:cursor-grabbing"
+                  @pointerdown="startDrag($event, ex.id)" x-html="icon('GripVertical','h-5 w-5')"></span>
+            <span class="w-5 text-center text-xs font-bold text-slate-500 tabular-nums" x-text="i + 1"></span>
+            <template x-if="editId !== ex.id">
+              <button class="min-w-0 flex-1 text-right text-[15px] font-semibold leading-tight line-clamp-2" @click="beginRename(ex)" x-text="ex.name"></button>
+            </template>
+            <template x-if="editId === ex.id">
+              <input class="field h-10 flex-1" x-model="editName" x-init="$nextTick(() => $el.focus())"
+                     @keydown.enter.prevent="commitRename(ex)" @keydown.escape.stop="editId = null" @blur="commitRename(ex)">
+            </template>
+            <button class="icon-btn h-9 w-9" :disabled="i === 0" @click="$store.db.move(type, i, i - 1)" aria-label="למעלה" x-html="icon('ArrowUp','h-4 w-4')"></button>
+            <button class="icon-btn h-9 w-9" :disabled="i === plan.length - 1" @click="$store.db.move(type, i, i + 1)" aria-label="למטה" x-html="icon('ArrowDown','h-4 w-4')"></button>
+            <button class="icon-btn h-9 w-9 hover:!bg-rose-500/10 hover:!text-rose-300" @click="remove(ex)" aria-label="מחק" x-html="icon('Trash2','h-4 w-4')"></button>
+          </li>
+        </template>
+      </ul>
+      <p x-show="!plan.length" class="rounded-2xl border border-dashed border-white/10 p-6 text-center text-sm text-slate-500">אין תרגילים. הוסף את הראשון למטה.</p>
+
+      <form class="mt-4 flex gap-2" @submit.prevent="add()">
+        <input class="field" x-model="newName" placeholder="שם תרגיל חדש…" x-ref="newInput">
+        <button class="btn btn-primary h-12 shrink-0" type="submit"><span x-html="icon('Plus','h-4 w-4',2.6)"></span> הוסף</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════ SHEET: New measurement ════════════════════════ -->
+<div x-data="measureForm" class="fixed inset-0 z-50 flex items-end justify-center lg:items-center lg:p-6" :class="!open && 'pointer-events-none'" x-cloak>
+  <div x-show="open" x-transition:enter="m-fade" x-transition:enter-start="m-fade-from" x-transition:leave="m-fade" x-transition:leave-end="m-fade-from"
+       class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="$store.ui.close()"></div>
+  <form x-show="open" x-transition:enter="m-sheet" x-transition:enter-start="m-sheet-from" x-transition:leave="m-sheet" x-transition:leave-end="m-sheet-from"
+        class="sheet-panel p-5" @submit.prevent="save()" @keydown.escape.window="open && $store.ui.close()">
+    <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/15 lg:hidden"></div>
+    <div class="mb-5 flex items-center justify-between">
+      <div><p class="eyebrow">מדידות גוף</p><h2 class="text-xl font-extrabold">מדידה חדשה</h2></div>
+      <button type="button" class="icon-btn" @click="$store.ui.close()" aria-label="סגור" x-html="icon('X')"></button>
+    </div>
+    <label class="label">תאריך</label>
+    <input type="date" class="field mb-4" x-model="f.date" required>
+    <div class="grid grid-cols-2 gap-3">
+      <template x-for="fl in FIELDS" :key="fl.k">
+        <div>
+          <label class="label" x-text="fl.label + ' (' + fl.unit + ')'"></label>
+          <input class="field text-center text-lg font-bold tabular-nums" inputmode="decimal" x-model="f[fl.k]" :placeholder="placeholder(fl.k)">
+        </div>
+      </template>
+    </div>
+    <p class="mt-3 text-xs text-slate-500">אפשר למלא רק חלק מהשדות. הערכים האפורים הם המדידה האחרונה.</p>
+    <button class="btn btn-primary mt-5 h-12 w-full text-base" type="submit"><span x-html="icon('Check','h-5 w-5',2.6)"></span> שמור מדידה</button>
+  </form>
+</div>
+
+<!-- ════════════════════════ SHEET: Workout detail ════════════════════════ -->
+<div x-data="{ get open() { return $store.ui.sheet === 'workout' }, get w() { return $store.ui.sheet === 'workout' && $store.db.data.workouts.find(x => x.id === $store.ui.payload) } }"
+     class="fixed inset-0 z-50 flex items-end justify-center lg:items-center lg:p-6" :class="!open && 'pointer-events-none'" x-cloak>
+  <div x-show="open" x-transition:enter="m-fade" x-transition:enter-start="m-fade-from" x-transition:leave="m-fade" x-transition:leave-end="m-fade-from"
+       class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="$store.ui.close()"></div>
+  <div x-show="open" x-transition:enter="m-sheet" x-transition:enter-start="m-sheet-from" x-transition:leave="m-sheet" x-transition:leave-end="m-sheet-from"
+       class="sheet-panel p-5" @keydown.escape.window="open && $store.ui.close()">
+    <template x-if="w">
+      <div>
+        <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/15 lg:hidden"></div>
+        <div class="flex items-start gap-3">
+          <span class="grid h-12 w-12 place-items-center rounded-2xl text-xl font-black"
+                :class="w.type === 'A' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-sky-500/15 text-sky-300'" x-text="w.type"></span>
+          <div class="flex-1">
+            <h2 class="text-xl font-extrabold" x-text="'אימון ' + w.type"></h2>
+            <p class="text-sm text-slate-400" x-text="U.dateLong(w.date)"></p>
+          </div>
+          <button class="icon-btn" @click="$store.ui.close()" aria-label="סגור" x-html="icon('X')"></button>
+        </div>
+        <div class="mt-4 grid grid-cols-3 gap-2">
+          <div class="rounded-xl bg-ink-800 p-3 text-center"><p class="font-extrabold tabular-nums" x-text="U.duration(w.endedAt - w.startedAt)"></p><p class="text-[11px] text-slate-500">משך</p></div>
+          <div class="rounded-xl bg-ink-800 p-3 text-center"><p class="font-extrabold tabular-nums" x-text="U.fmt(U.wVolume(w), 0)"></p><p class="text-[11px] text-slate-500">נפח ק״ג</p></div>
+          <div class="rounded-xl bg-ink-800 p-3 text-center"><p class="font-extrabold tabular-nums" x-text="U.setCount(w)"></p><p class="text-[11px] text-slate-500">סטים</p></div>
+        </div>
+        <div class="mt-4 space-y-2">
+          <template x-for="e in w.exercises" :key="e.exId">
+            <div class="rounded-2xl border border-white/[0.06] bg-ink-850 p-3">
+              <div class="flex items-center gap-2">
+                <p class="flex-1 font-semibold" x-text="e.name"></p>
+                <span x-show="($store.db.prIndex[w.id] || []).includes(e.exId)" class="chip bg-amber-400/10 text-amber-300"><span x-html="icon('Trophy','h-3 w-3')"></span> שיא</span>
+              </div>
+              <div class="mt-2 flex flex-wrap gap-1.5" dir="ltr" style="justify-content:flex-end">
+                <template x-for="(s, i) in e.sets" :key="i">
+                  <span class="rounded-lg bg-white/[0.05] px-2 py-1 text-xs font-semibold tabular-nums text-slate-300" x-text="U.fmt(s.w) + ' × ' + s.r"></span>
+                </template>
+              </div>
+            </div>
+          </template>
+        </div>
+        <button class="btn btn-danger mt-5 w-full" @click="$store.ui.deleteWorkout(w.id)"><span x-html="icon('Trash2','h-4 w-4')"></span> מחק אימון</button>
+      </div>
+    </template>
+  </div>
+</div>
+
+<!-- ════════════════════════ SHEET: Settings ════════════════════════ -->
+<div x-data="{ get open() { return $store.ui.sheet === 'settings' }, get s() { return $store.db.data.settings } }"
+     class="fixed inset-0 z-50 flex items-end justify-center lg:items-center lg:p-6" :class="!open && 'pointer-events-none'" x-cloak>
+  <div x-show="open" x-transition:enter="m-fade" x-transition:enter-start="m-fade-from" x-transition:leave="m-fade" x-transition:leave-end="m-fade-from"
+       class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="$store.ui.close()"></div>
+  <div x-show="open" x-transition:enter="m-sheet" x-transition:enter-start="m-sheet-from" x-transition:leave="m-sheet" x-transition:leave-end="m-sheet-from"
+       class="sheet-panel p-5" @keydown.escape.window="open && $store.ui.close()">
+    <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/15 lg:hidden"></div>
+    <div class="mb-5 flex items-center justify-between">
+      <div><p class="eyebrow">Forge</p><h2 class="text-xl font-extrabold">הגדרות וגיבוי</h2></div>
+      <button class="icon-btn" @click="$store.ui.close()" aria-label="סגור" x-html="icon('X')"></button>
+    </div>
+
+    <p class="eyebrow mb-2">טיימר מנוחה</p>
+    <div class="rounded-2xl border border-white/[0.06] bg-ink-850 p-4">
+      <div class="flex items-center justify-between">
+        <span class="text-sm font-semibold">זמן מנוחה</span>
+        <div class="flex items-center gap-1">
+          <button class="icon-btn h-9 w-9 bg-white/5" @click="s.rest = Math.max(15, s.rest - 15)" x-html="icon('Minus','h-4 w-4')"></button>
+          <span class="w-16 text-center text-lg font-extrabold tabular-nums" x-text="U.clock(s.rest)"></span>
+          <button class="icon-btn h-9 w-9 bg-white/5" @click="s.rest = Math.min(600, s.rest + 15)" x-html="icon('Plus','h-4 w-4')"></button>
+        </div>
+      </div>
+      <div class="seg mt-3">
+        <template x-for="v in [60, 90, 120, 180]" :key="v">
+          <button :class="s.rest === v && 'on'" @click="s.rest = v" x-text="U.clock(v)"></button>
+        </template>
+      </div>
+      <template x-for="opt in [{k:'autoRest', label:'הפעלה אוטומטית בסימון סט'}, {k:'sound', label:'צליל ורטט בסיום'}]" :key="opt.k">
+        <div class="mt-4 flex items-center justify-between">
+          <span class="text-sm text-slate-300" x-text="opt.label"></span>
+          <button role="switch" :aria-checked="s[opt.k]" @click="s[opt.k] = !s[opt.k]"
+                  class="relative h-7 w-12 rounded-full transition-colors" :class="s[opt.k] ? 'bg-emerald-500' : 'bg-ink-600'">
+            <span class="absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all" :class="s[opt.k] ? 'right-6' : 'right-1'"></span>
+          </button>
+        </div>
+      </template>
+    </div>
+
+    <p class="eyebrow mb-2 mt-6">גיבוי ושחזור</p>
+    <div class="rounded-2xl border border-white/[0.06] bg-ink-850 p-4">
+      <p class="text-xs leading-relaxed text-slate-400">הנתונים שמורים בדפדפן במכשיר הזה (<span x-text="$store.ui.storageSize"></span>). ייצא קובץ JSON מדי פעם כדי לגבות או להעביר בין מכשירים.</p>
+      <div class="mt-3 grid grid-cols-2 gap-2">
+        <button class="btn btn-soft" @click="Backup.export()"><span x-html="icon('Download','h-4 w-4')"></span> ייצוא</button>
+        <button class="btn btn-soft" @click="$refs.importFile.click()"><span x-html="icon('Upload','h-4 w-4')"></span> ייבוא</button>
+      </div>
+      <input type="file" accept="application/json,.json" class="hidden" x-ref="importFile" @change="Backup.import($event)">
+    </div>
+
+    <p class="eyebrow mb-2 mt-6">אזור מסוכן</p>
+    <div class="grid grid-cols-2 gap-2">
+      <button class="btn btn-danger" @click="$store.ui.resetPlans()"><span x-html="icon('RotateCcw','h-4 w-4')"></span> שחזר תוכניות</button>
+      <button class="btn btn-danger" @click="$store.ui.wipe()"><span x-html="icon('Trash2','h-4 w-4')"></span> מחק הכל</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════ SHEET: Workout summary ════════════════════════ -->
+<div x-data="{ get open() { return $store.ui.sheet === 'summary' }, get r() { return $store.ui.sheet === 'summary' ? $store.ui.payload : null }, get prs() { return (this.r && this.r.prs) || [] } }"
+     class="fixed inset-0 z-50 flex items-end justify-center lg:items-center lg:p-6" :class="!open && 'pointer-events-none'" x-cloak>
+  <div x-show="open" x-transition:enter="m-fade" x-transition:enter-start="m-fade-from" x-transition:leave="m-fade" x-transition:leave-end="m-fade-from"
+       class="absolute inset-0 bg-black/70 backdrop-blur-md" @click="$store.ui.close()"></div>
+  <div x-show="open" x-transition:enter="m-sheet" x-transition:enter-start="m-sheet-from" x-transition:leave="m-sheet" x-transition:leave-end="m-sheet-from"
+       class="sheet-panel overflow-hidden p-6 text-center">
+    <template x-if="r && open">
+      <div>
+        <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-emerald-500/20 to-transparent"></div>
+        <div class="rise relative mx-auto grid h-20 w-20 place-items-center rounded-3xl bg-emerald-500 text-ink-950 shadow-glow" x-html="icon(prs.length ? 'Trophy' : 'CircleCheckBig','h-10 w-10',2.2)"></div>
+        <h2 class="relative mt-5 text-2xl font-black">כל הכבוד! 💪</h2>
+        <p class="relative mt-1 text-sm text-slate-400" x-text="'אימון ' + r?.type + ' הושלם ונשמר'"></p>
+        <div class="relative mt-6 grid grid-cols-3 gap-2">
+          <div class="rounded-2xl bg-ink-800 p-3"><p class="text-xl font-extrabold tabular-nums" x-text="U.duration(r?.duration)"></p><p class="text-[11px] text-slate-500">משך</p></div>
+          <div class="rounded-2xl bg-ink-800 p-3"><p class="text-xl font-extrabold tabular-nums" x-text="U.fmt(r?.volume, 0)"></p><p class="text-[11px] text-slate-500">נפח ק״ג</p></div>
+          <div class="rounded-2xl bg-ink-800 p-3"><p class="text-xl font-extrabold tabular-nums" x-text="r?.sets"></p><p class="text-[11px] text-slate-500">סטים</p></div>
+        </div>
+        <template x-if="prs.length">
+          <div class="mt-4 rounded-2xl border border-amber-400/20 bg-amber-400/[0.06] p-4 text-right">
+            <p class="mb-2 flex items-center gap-2 text-sm font-bold text-amber-300"><span x-html="icon('Sparkles','h-4 w-4')"></span> <span x-text="prs.length + ' שיאים חדשים'"></span></p>
+            <template x-for="p in prs" :key="p.name">
+              <div class="flex justify-between py-1 text-sm"><span x-text="p.name"></span><span class="font-bold tabular-nums" x-text="U.fmt(p.w) + ' ק״ג'"></span></div>
+            </template>
+          </div>
+        </template>
+        <button class="btn btn-primary mt-6 h-12 w-full text-base" @click="$store.ui.close(); $store.ui.go('history')">לסיכום בהיסטוריה</button>
+      </div>
+    </template>
+  </div>
+</div>
+
+<!-- ════════════════════════ Confirm dialog ════════════════════════ -->
+<div x-data class="fixed inset-0 z-[60] grid place-items-center p-6" :class="!$store.ui.dialog.open && 'pointer-events-none'" x-cloak>
+  <div x-show="$store.ui.dialog.open" x-transition:enter="m-fade" x-transition:enter-start="m-fade-from" x-transition:leave="m-fade" x-transition:leave-end="m-fade-from"
+       class="absolute inset-0 bg-black/70 backdrop-blur-sm" @click="$store.ui.answer(false)"></div>
+  <div x-show="$store.ui.dialog.open" x-transition:enter="m-pop" x-transition:enter-start="m-pop-from" x-transition:leave="m-pop" x-transition:leave-end="m-pop-from"
+       class="relative w-full max-w-sm rounded-3xl border border-white/10 bg-ink-900 p-6 shadow-lift" @keydown.escape.window="$store.ui.dialog.open && $store.ui.answer(false)">
+    <span class="grid h-12 w-12 place-items-center rounded-2xl"
+          :class="$store.ui.dialog.danger ? 'bg-rose-500/10 text-rose-300' : 'bg-emerald-500/10 text-emerald-300'"
+          x-html="icon($store.ui.dialog.danger ? 'TriangleAlert' : 'CircleHelp','h-6 w-6')"></span>
+    <h3 class="mt-4 text-lg font-bold" x-text="$store.ui.dialog.title"></h3>
+    <p class="mt-1 whitespace-pre-line text-sm text-slate-400" x-text="$store.ui.dialog.body"></p>
+    <div class="mt-6 grid grid-cols-2 gap-2">
+      <button class="btn btn-soft" @click="$store.ui.answer(false)" x-text="$store.ui.dialog.cancel"></button>
+      <button class="btn" :class="$store.ui.dialog.danger ? 'bg-rose-500 text-white hover:bg-rose-400' : 'btn-primary'" @click="$store.ui.answer(true)" x-text="$store.ui.dialog.ok"></button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════ Toasts ════════════════════════ -->
+<div x-data class="pointer-events-none fixed inset-x-0 top-3 z-[70] flex flex-col items-center gap-2 px-4">
+  <template x-for="t in $store.ui.toasts" :key="t.id">
+    <div x-transition:enter="m-pop" x-transition:enter-start="m-pop-from"
+         class="flex items-center gap-2 rounded-2xl border border-white/10 bg-ink-800/95 px-4 py-3 text-sm font-medium shadow-lift backdrop-blur-xl">
+      <span :class="t.kind === 'error' ? 'text-rose-300' : 'text-emerald-400'" x-html="icon(t.kind === 'error' ? 'CircleAlert' : 'CircleCheck','h-[18px] w-[18px]')"></span>
+      <span x-text="t.msg"></span>
+    </div>
+  </template>
+</div>
+
+
+<script>
+'use strict';
+/* ═══════════════════════════════════════════════════════════════════
+   CORE · Utilities
+   ═══════════════════════════════════════════════════════════════════ */
+const U = {
+  uid: () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+  iso(d) { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); },
+  todayISO() { return U.iso(new Date()); },
+  toDate: iso => new Date(iso + 'T00:00:00'),
+  addDays(iso, n) { const d = U.toDate(iso); d.setDate(d.getDate() + n); return U.iso(d); },
+  weekStart(iso) { const d = U.toDate(iso); return U.addDays(iso, -d.getDay()); }, // Sunday-based week
+  num(v) { if (v === '' || v == null) return null; const n = +String(v).replace(',', '.'); return Number.isFinite(n) ? n : null; },
+  round1: n => Math.round(n * 10) / 10,
+  fmt(n, digits = 1) {
+    if (n == null || Number.isNaN(n)) return '—';
+    return Number(n).toLocaleString('he-IL', { maximumFractionDigits: digits });
+  },
+  clock(sec) {
+    sec = Math.max(0, Math.ceil(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    return (h ? `${h}:${String(m).padStart(2, '0')}` : m) + ':' + String(s).padStart(2, '0');
+  },
+  duration(ms) {
+    if (!ms || ms < 0) return '—';
+    const m = Math.round(ms / 60000);
+    return m >= 60 ? `${Math.floor(m / 60)}ש׳ ${m % 60}ד׳` : `${m} דק׳`;
+  },
+  dateLong: iso => U.toDate(iso).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }),
+  dateShort: iso => U.toDate(iso).toLocaleDateString('he-IL', { day: 'numeric', month: 'short', year: '2-digit' }),
+  dateTiny: iso => { const d = U.toDate(iso); return `${d.getDate()}/${d.getMonth() + 1}`; },
+  e1rm: (w, r) => (r <= 1 ? w : w * (1 + r / 30)),           // Epley
+  volume: sets => sets.reduce((a, s) => a + (s.w || 0) * (s.r || 0), 0),
+  wVolume: w => w.exercises.reduce((a, e) => a + U.volume(e.sets), 0),
+  setCount: w => w.exercises.reduce((a, e) => a + e.sets.length, 0),
+};
+
+/* Lucide → inline SVG string (cached). Works with x-html inside reactive templates. */
+const ICONS = new Map();
+function icon(name, cls = 'h-5 w-5', stroke = 2) {
+  const key = name + '|' + cls + '|' + stroke;
+  if (ICONS.has(key)) return ICONS.get(key);
+  let node = window.lucide && window.lucide.icons && window.lucide.icons[name];
+  if (!node) { console.warn('[icon] missing:', name); return ''; }
+  if (node[0] === 'svg') node = node[2];                      // legacy node format
+  const attrs = o => Object.entries(o).map(([k, v]) => `${k}="${v}"`).join(' ');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" class="${cls}" aria-hidden="true">${node.map(([t, a]) => `<${t} ${attrs(a)}/>`).join('')}</svg>`;
+  ICONS.set(key, svg);
+  return svg;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   CORE · Domain defaults & persistence
+   ═══════════════════════════════════════════════════════════════════ */
+const PROGRAM = {
+  A: ['חזה עליון', 'חזה רגיל', 'פרפר בכבלים', 'לחיצת חבל בפולי', 'פשיטת מרפקים מעל הראש', 'כתף אחורית'],
+  B: ['פולי עליון רחב', 'כפיפות מרפקים יד יד', 'פטישים', 'כפיפות מרפקים', 'סקוואט במכונה', 'תאומים', 'פשיטת רגל במכונה'],
+};
+const FOCUS = { A: 'חזה · יד אחורית · כתף אחורית', B: 'גב · יד קדמית · רגליים' };
+const FIELDS = [
+  { k: 'weight', label: 'משקל גוף', unit: 'ק״ג' },
+  { k: 'chest',  label: 'חזה',      unit: 'ס״מ' },
+  { k: 'waist',  label: 'בטן',      unit: 'ס״מ' },
+  { k: 'arm',    label: 'זרוע',     unit: 'ס״מ' },
+  { k: 'thigh',  label: 'ירך',      unit: 'ס״מ' },
+  { k: 'hips',   label: 'ירכיים',   unit: 'ס״מ' },
+];
+
+const freshData = () => ({
+  version: 2,
+  plans: { A: PROGRAM.A.map(name => ({ id: U.uid(), name })), B: PROGRAM.B.map(name => ({ id: U.uid(), name })) },
+  workouts: [],      // [{id,type,date,startedAt,endedAt,exercises:[{exId,name,sets:[{w,r}]}]}]
+  measurements: [],  // [{id,date,weight,chest,waist,arm,thigh,hips}]
+  active: null,      // {type,startedAt,sets:{[exId]:[{w,r,done}]}}
+  settings: { rest: 90, autoRest: true, sound: true },
+});
+
+const Storage = {
+  KEY: 'forge.v2',
+  LEGACY_KEY: 'fitlog.v1',     // data from the previous version is migrated automatically
+  normalize(raw) {
+    if (!raw || !raw.plans || !Array.isArray(raw.plans.A) || !Array.isArray(raw.plans.B)) throw new Error('invalid');
+    const d = freshData();
+    return {
+      ...d, ...raw, version: 2,
+      workouts: Array.isArray(raw.workouts) ? raw.workouts : [],
+      measurements: Array.isArray(raw.measurements) ? raw.measurements : [],
+      settings: { ...d.settings, ...(raw.settings || {}) },
+    };
+  },
+  load() {
+    try {
+      const cur = localStorage.getItem(this.KEY);
+      if (cur) return { data: this.normalize(JSON.parse(cur)), migrated: false };
+      const legacy = localStorage.getItem(this.LEGACY_KEY);
+      if (legacy) return { data: this.normalize(JSON.parse(legacy)), migrated: true };
+    } catch (e) { console.warn('[storage] load failed', e); }
+    return { data: freshData(), migrated: false };
+  },
+  _t: null,
+  save(json) {
+    clearTimeout(this._t);
+    this._t = setTimeout(() => {
+      try { localStorage.setItem(this.KEY, json); }
+      catch (e) { Alpine.store('ui').toast('שמירה נכשלה – האחסון מלא או חסום', 'error'); }
+    }, 120);
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   CORE · Device feedback (sound, haptics, screen wake lock)
+   ═══════════════════════════════════════════════════════════════════ */
+const Sound = {
+  ctx: null,
+  unlock() { try { this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)(); if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); } catch (e) {} },
+  chime() {
+    const c = this.ctx; if (!c) return;
+    [0, 0.18, 0.36].forEach((t, i) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.value = [784, 988, 1319][i];
+      g.gain.setValueAtTime(0.0001, c.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.35, c.currentTime + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + t + 0.35);
+      o.connect(g).connect(c.destination); o.start(c.currentTime + t); o.stop(c.currentTime + t + 0.4);
+    });
+  },
+};
+const haptic = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+
+const Wake = {
+  lock: null,
+  async on() { try { if ('wakeLock' in navigator && !this.lock) { this.lock = await navigator.wakeLock.request('screen'); this.lock.addEventListener('release', () => (this.lock = null)); } } catch (e) {} },
+  off() { try { this.lock && this.lock.release(); } catch (e) {} this.lock = null; },
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   CHARTS · Chart.js wrapper (instances live outside Alpine reactivity)
+   ═══════════════════════════════════════════════════════════════════ */
+const Charts = {
+  instances: {},
+  setup() {
+    Chart.defaults.font.family = 'Heebo, system-ui, sans-serif';
+    Chart.defaults.font.size = 11;
+    Chart.defaults.color = '#64748B';
+    Chart.defaults.borderColor = 'rgba(255,255,255,0.05)';
+  },
+  destroy(id) { if (this.instances[id]) { this.instances[id].destroy(); delete this.instances[id]; } },
+  draw(id, config) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    this.destroy(id);
+    this.instances[id] = new Chart(el, config);
+  },
+  gradient(hex) {
+    return ({ chart }) => {
+      const { ctx, chartArea } = chart;
+      if (!chartArea) return 'transparent';
+      const g = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+      g.addColorStop(0, hex + '55'); g.addColorStop(1, hex + '00');
+      return g;
+    };
+  },
+  options(unit, { stacked = false } = {}) {
+    return {
+      responsive: true, maintainAspectRatio: false,
+      animation: { duration: 650, easing: 'easeOutQuart' },
+      interaction: { mode: 'index', intersect: false },
+      layout: { padding: { top: 6, left: 4, right: 4 } },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          rtl: true, backgroundColor: '#182038', borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1,
+          padding: 10, cornerRadius: 12, titleColor: '#94A3B8', bodyColor: '#F1F5F9',
+          titleFont: { weight: '500' }, bodyFont: { weight: '700', size: 13 }, displayColors: stacked,
+          callbacks: { label: c => ` ${c.dataset.label ? c.dataset.label + ': ' : ''}${U.fmt(c.parsed.y)} ${unit}` },
+        },
+      },
+      scales: {
+        x: { stacked, grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 14 } },
+        y: { stacked, grid: { color: 'rgba(255,255,255,0.05)' }, border: { display: false }, ticks: { maxTicksLimit: 5, padding: 8, callback: v => U.fmt(v, 0) } },
+      },
+    };
+  },
+  line(id, labels, data, color, unit) {
+    this.draw(id, {
+      type: 'line',
+      data: { labels, datasets: [{
+        data, borderColor: color, backgroundColor: this.gradient(color), fill: true, tension: 0.35, borderWidth: 2.5,
+        pointRadius: data.length > 24 ? 0 : 4, pointHoverRadius: 6, pointBackgroundColor: '#0B0F19', pointBorderColor: color, pointBorderWidth: 2,
+      }] },
+      options: this.options(unit),
+    });
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   STORES · registered on alpine:init
+   ═══════════════════════════════════════════════════════════════════ */
+document.addEventListener('alpine:init', () => {
+  Charts.setup();
+  const loaded = Storage.load();
+
+  /* ─────────── db: domain state + queries + mutations ─────────── */
+  Alpine.store('db', {
+    data: loaded.data,
+    focus: FOCUS,
+
+    // ── queries
+    plan(t) { return this.data.plans[t]; },
+    get asc() { return [...this.data.workouts].sort((a, b) => a.startedAt - b.startedAt); },
+    get desc() { return this.asc.reverse(); },
+
+    lastSets(exId) {
+      const ws = this.asc;
+      for (let i = ws.length - 1; i >= 0; i--) {
+        const e = ws[i].exercises.find(x => x.exId === exId);
+        if (e && e.sets.length) return { date: ws[i].date, sets: e.sets };
+      }
+      return null;
+    },
+    lastTop(exId) {
+      const l = this.lastSets(exId);
+      if (!l) return '';
+      const top = l.sets.reduce((b, s) => (s.w > b.w ? s : b), l.sets[0]);
+      return `${U.fmt(top.w)}×${top.r}`;
+    },
+    lastOfLabel(t) {
+      const w = this.desc.find(x => x.type === t);
+      if (!w) return 'עוד לא בוצע';
+      const days = Math.round((U.toDate(U.todayISO()) - U.toDate(w.date)) / 864e5);
+      return 'בוצע לאחרונה ' + (days === 0 ? 'היום' : days === 1 ? 'אתמול' : `לפני ${days} ימים`);
+    },
+    get nextType() {
+      if (this.data.active) return this.data.active.type;
+      const l = this.desc[0];
+      return !l ? 'A' : l.type === 'A' ? 'B' : 'A';
+    },
+    get elapsed() {
+      const a = this.data.active;
+      return a ? U.clock((Alpine.store('clock').now - a.startedAt) / 1000) : '';
+    },
+
+    /** all exercises: current plans + ones that only exist in history */
+    get catalog() {
+      const map = new Map();
+      ['A', 'B'].forEach(t => this.data.plans[t].forEach(e => map.set(e.id, { id: e.id, name: e.name, type: t, archived: false })));
+      this.asc.forEach(w => w.exercises.forEach(e => {
+        if (!map.has(e.exId)) map.set(e.exId, { id: e.exId, name: e.name, type: w.type, archived: true });
+      }));
+      return [...map.values()];
+    },
+
+    /** per-session stats for one exercise, oldest first */
+    exHistory(exId) {
+      let best = -Infinity;
+      const out = [];
+      this.asc.forEach(w => {
+        const e = w.exercises.find(x => x.exId === exId);
+        if (!e || !e.sets.length) return;
+        const max = Math.max(...e.sets.map(s => s.w || 0));
+        out.push({
+          id: w.id, date: w.date, sets: e.sets, max,
+          e1rm: Math.max(...e.sets.map(s => U.e1rm(s.w || 0, s.r || 0))),
+          volume: U.volume(e.sets),
+          pr: out.length > 0 && max > best,
+        });
+        best = Math.max(best, max);
+      });
+      return out;
+    },
+
+    /** workoutId → [exId] where a weight PR was set */
+    get prIndex() {
+      const best = {}, idx = {};
+      this.asc.forEach(w => {
+        idx[w.id] = [];
+        w.exercises.forEach(e => {
+          const max = Math.max(0, ...e.sets.map(s => s.w || 0));
+          if (e.exId in best && max > best[e.exId]) idx[w.id].push(e.exId);
+          best[e.exId] = Math.max(best[e.exId] ?? 0, max);
+        });
+      });
+      return idx;
+    },
+    get recentPRs() {
+      const idx = this.prIndex, out = [];
+      for (const w of this.desc) {
+        for (const e of w.exercises) {
+          if (idx[w.id].includes(e.exId)) out.push({ key: w.id + e.exId, name: e.name, date: w.date, w: Math.max(...e.sets.map(s => s.w)) });
+          if (out.length >= 5) return out;
+        }
+      }
+      return out;
+    },
+
+    get kpis() {
+      const today = U.todayISO(), ws = U.weekStart(today);
+      const week = this.data.workouts.filter(w => w.date >= ws).length;
+      const weeks = new Set(this.data.workouts.map(w => U.weekStart(w.date)));
+      let cur = weeks.has(ws) ? ws : U.addDays(ws, -7), streak = 0;
+      while (weeks.has(cur)) { streak++; cur = U.addDays(cur, -7); }
+      const since = Date.now() - 30 * 864e5;
+      const vol30 = this.data.workouts.filter(w => w.startedAt >= since).reduce((a, w) => a + U.wVolume(w), 0);
+      return [
+        { label: 'השבוע', value: week, hint: 'אימונים מתחילת השבוע', icon: 'CalendarCheck', tint: 'bg-emerald-500/10 text-emerald-300' },
+        { label: 'רצף', value: streak, hint: streak === 1 ? 'שבוע ברציפות' : 'שבועות ברציפות', icon: 'Flame', tint: 'bg-orange-500/10 text-orange-300' },
+        { label: 'נפח 30 יום', value: U.fmt(vol30 / 1000, 1), hint: 'טון שהורמו', icon: 'Weight', tint: 'bg-sky-500/10 text-sky-300' },
+        { label: 'סה״כ', value: this.data.workouts.length, hint: 'אימונים ביומן', icon: 'Dumbbell', tint: 'bg-violet-500/10 text-violet-300' },
+      ];
+    },
+    get last7() {
+      const letters = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'], today = U.todayISO();
+      return Array.from({ length: 7 }, (_, i) => {
+        const iso = U.addDays(today, i - 6), d = U.toDate(iso);
+        const w = this.data.workouts.find(x => x.date === iso);
+        return { iso, letter: letters[d.getDay()], day: d.getDate(), type: w ? w.type : null, today: iso === today };
+      });
+    },
+    get historyGroups() {
+      const groups = [];
+      this.desc.forEach(w => {
+        const key = w.date.slice(0, 7);
+        let g = groups[groups.length - 1];
+        if (!g || g.key !== key) {
+          g = { key, label: U.toDate(w.date).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }), items: [] };
+          groups.push(g);
+        }
+        g.items.push(w);
+      });
+      return groups;
+    },
+
+    // ── plan mutations
+    addExercise(t, name) {
+      name = (name || '').trim();
+      if (!name) return null;
+      const ex = { id: U.uid(), name };
+      this.data.plans[t].push(ex);
+      if (this.data.active && this.data.active.type === t) this.data.active.sets[ex.id] = this.blankSets(ex.id);
+      return ex;
+    },
+    move(t, from, to) {
+      const p = this.data.plans[t];
+      if (to < 0 || to >= p.length || from === to) return;
+      const [x] = p.splice(from, 1);
+      p.splice(to, 0, x);
+    },
+    removeExercise(t, id) { this.data.plans[t] = this.data.plans[t].filter(e => e.id !== id); },
+
+    // ── live workout
+    blankSets(exId) {
+      const prev = this.lastSets(exId);
+      return Array.from({ length: prev ? prev.sets.length : 3 }, () => ({ w: '', r: '', done: false }));
+    },
+    start(t) {
+      const sets = {};
+      this.data.plans[t].forEach(ex => (sets[ex.id] = this.blankSets(ex.id)));
+      this.data.active = { type: t, startedAt: Date.now(), sets };
+    },
+    /** @returns 'done' | 'undone' | 'invalid' */
+    toggleSet(exId, i) {
+      const list = this.data.active.sets[exId], s = list[i];
+      if (s.done) { s.done = false; return 'undone'; }
+      const prev = this.lastSets(exId), p = prev && prev.sets[i], above = list[i - 1];
+      if (U.num(s.w) == null) s.w = above && U.num(above.w) != null ? above.w : p ? String(p.w) : '';
+      if (U.num(s.r) == null) s.r = above && U.num(above.r) != null ? above.r : p ? String(p.r) : '';
+      if (U.num(s.w) == null || U.num(s.r) == null) return 'invalid';
+      s.done = true;
+      return 'done';
+    },
+    addSet(exId) {
+      const list = this.data.active.sets[exId] || (this.data.active.sets[exId] = []);
+      const last = list[list.length - 1];
+      list.push({ w: last ? last.w : '', r: last ? last.r : '', done: false });
+    },
+    removeSet(exId) { (this.data.active.sets[exId] || []).pop(); },
+    get liveStats() {
+      const a = this.data.active;
+      const st = { done: 0, total: 0, volume: 0, exDone: 0, pending: 0 };
+      if (!a) return st;
+      this.data.plans[a.type].forEach(ex => {
+        const list = a.sets[ex.id] || [];
+        st.total += list.length;
+        let any = false;
+        list.forEach(s => {
+          if (s.done) { st.done++; any = true; st.volume += (U.num(s.w) || 0) * (U.num(s.r) || 0); }
+          else if (U.num(s.w) != null && U.num(s.r) != null) st.pending++;
+        });
+        if (any) st.exDone++;
+      });
+      return st;
+    },
+    /** saves the active workout; returns a summary or null when nothing was logged */
+    finish({ includePending = false } = {}) {
+      const a = this.data.active;
+      const exercises = this.data.plans[a.type].map(ex => ({
+        exId: ex.id, name: ex.name,
+        sets: (a.sets[ex.id] || [])
+          .filter(s => s.done || (includePending && U.num(s.w) != null && U.num(s.r) != null))
+          .map(s => ({ w: U.num(s.w) || 0, r: U.num(s.r) || 0 })),
+      })).filter(e => e.sets.length);
+      if (!exercises.length) return null;
+      const w = { id: U.uid(), type: a.type, date: U.todayISO(), startedAt: a.startedAt, endedAt: Date.now(), exercises };
+      this.data.workouts.push(w);
+      this.data.active = null;
+      const prs = this.prIndex[w.id] || [];
+      return {
+        type: w.type, duration: w.endedAt - w.startedAt, volume: U.wVolume(w), sets: U.setCount(w),
+        prs: exercises.filter(e => prs.includes(e.exId)).map(e => ({ name: e.name, w: Math.max(...e.sets.map(s => s.w)) })),
+      };
+    },
+  });
+
+  /* ─────────── clock: one shared ticker drives elapsed time + rest timer ─────────── */
+  Alpine.store('clock', { now: Date.now() });
+
+  /* ─────────── timer: timestamp-based, survives background / screen-off ─────────── */
+  Alpine.store('timer', {
+    endAt: 0, total: 0, running: false,
+    get left() { return this.running ? Math.max(0, (this.endAt - Alpine.store('clock').now) / 1000) : 0; },
+    get progress() { return this.total ? Math.min(1, Math.max(0, 1 - this.left / this.total)) : 0; },
+    get label() { return U.clock(this.left); },
+    start(sec) { Sound.unlock(); this.total = sec; this.endAt = Date.now() + sec * 1000; Alpine.store('clock').now = Date.now(); this.running = true; },
+    add(sec) { this.endAt += sec * 1000; this.total = Math.max(1, this.total + sec); if (this.endAt <= Date.now()) this.stop(); },
+    stop() { this.running = false; },
+    tick(now) {
+      if (this.running && now >= this.endAt) {
+        this.running = false;
+        if (Alpine.store('db').data.settings.sound) { Sound.chime(); haptic([250, 120, 250]); }
+        Alpine.store('ui').toast('המנוחה הסתיימה – לסט הבא! 💪');
+      }
+    },
+  });
+
+  /* ─────────── ui: navigation, sheets, dialogs, toasts, app-level actions ─────────── */
+  Alpine.store('ui', {
+    tab: 'home',
+    tabs: [
+      { id: 'home', label: 'בית', icon: 'House' },
+      { id: 'history', label: 'היסטוריה', icon: 'History' },
+      { id: 'progress', label: 'התקדמות', icon: 'ChartSpline' },
+      { id: 'body', label: 'מדידות', icon: 'Ruler' },
+    ],
+    live: false,
+    sheet: null,
+    payload: null,
+    toasts: [],
+    dialog: { open: false, title: '', body: '', ok: 'אישור', cancel: 'ביטול', danger: false, resolve: null },
+
+    get title() {
+      if (this.tab === 'home') {
+        const h = new Date().getHours();
+        return h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב';
+      }
+      return { history: 'היסטוריה', progress: 'התקדמות', body: 'מדידות גוף' }[this.tab];
+    },
+    get subtitle() {
+      if (this.tab === 'home') return new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
+      return { history: 'כל האימונים שלך', progress: 'משקלי עבודה ונפח לאורך זמן', body: 'מעקב היקפים ומשקל' }[this.tab];
+    },
+    get storageSize() { return (JSON.stringify(Alpine.store('db').data).length / 1024).toFixed(1) + 'KB'; },
+
+    go(tab) { this.tab = tab; window.scrollTo({ top: 0 }); },
+    open(sheet, payload = null) { this.payload = payload; this.sheet = sheet; },
+    close() { this.sheet = null; },
+    toast(msg, kind = 'ok') {
+      const id = U.uid();
+      this.toasts.push({ id, msg, kind });
+      setTimeout(() => (this.toasts = this.toasts.filter(t => t.id !== id)), 2600);
+    },
+    confirm({ title, body = '', ok = 'אישור', cancel = 'ביטול', danger = false }) {
+      return new Promise(resolve => (this.dialog = { open: true, title, body, ok, cancel, danger, resolve }));
+    },
+    answer(v) { const r = this.dialog.resolve; this.dialog.open = false; this.dialog.resolve = null; r && r(v); },
+
+    // app-level actions (compose several stores)
+    startWorkout(t) {
+      const db = Alpine.store('db');
+      if (db.data.active) { this.live = true; return; }
+      if (!db.plan(t).length) return this.toast('אין תרגילים בתוכנית', 'error');
+      Sound.unlock();
+      db.start(t);
+      this.live = true;
+      Wake.on();
+    },
+    async deleteWorkout(id) {
+      if (!(await this.confirm({ title: 'למחוק את האימון?', body: 'הפעולה לא ניתנת לביטול.', ok: 'מחק', danger: true }))) return;
+      const db = Alpine.store('db');
+      db.data.workouts = db.data.workouts.filter(w => w.id !== id);
+      this.close();
+      this.toast('האימון נמחק');
+    },
+    async resetPlans() {
+      if (!(await this.confirm({ title: 'לשחזר תוכניות ברירת מחדל?', body: 'תרגילים שהוספת יוסרו מהתוכנית. ההיסטוריה נשמרת.', ok: 'שחזר', danger: true }))) return;
+      Alpine.store('db').data.plans = freshData().plans;
+      this.toast('התוכניות שוחזרו');
+    },
+    async wipe() {
+      if (!(await this.confirm({ title: 'למחוק את כל הנתונים?', body: 'כל האימונים, המדידות וההגדרות יימחקו לצמיתות.\nמומלץ לייצא גיבוי קודם.', ok: 'מחק הכל', danger: true }))) return;
+      Alpine.store('timer').stop();
+      Alpine.store('db').data = freshData();
+      this.live = false; this.close();
+      this.toast('כל הנתונים נמחקו');
+    },
+  });
+
+  /* ═══════════════════════════════════════════════════════════════
+     COMPONENTS
+     ═══════════════════════════════════════════════════════════════ */
+
+  /* Live workout overlay */
+  Alpine.data('liveWorkout', () => ({
+    newName: '',
+    get db() { return Alpine.store('db'); },
+    get a() { return this.db.data.active; },
+    get plan() { return this.a ? this.db.plan(this.a.type) : []; },
+    get type() { return this.a ? this.a.type : ''; },
+    setsOf(exId) { return (this.a && this.a.sets[exId]) || []; },
+    get stats() { return this.db.liveStats; },
+    isComplete(exId) { const l = this.setsOf(exId); return l.length > 0 && l.every(s => s.done); },
+    prevLabel(exId) { const p = this.db.lastSets(exId); return p ? `פעם קודמת · ${U.dateTiny(p.date)}` : 'ביצוע ראשון 🚀'; },
+    prevSet(exId, i) { const p = this.db.lastSets(exId); const s = p && p.sets[i]; return s ? `${U.fmt(s.w)}×${s.r}` : '—'; },
+    prevVal(exId, i, k) { const p = this.db.lastSets(exId); const s = p && p.sets[i]; return s ? U.fmt(s[k]) : ''; },
+    fillPrev(exId, i) {
+      const p = this.db.lastSets(exId), s = p && p.sets[i], cur = this.a.sets[exId][i];
+      if (!s || cur.done) return;
+      cur.w = String(s.w); cur.r = String(s.r);
+    },
+    check(exId, i) {
+      const res = this.db.toggleSet(exId, i);
+      if (res === 'invalid') return Alpine.store('ui').toast('הזן משקל וחזרות', 'error');
+      if (res === 'done') {
+        haptic(12);
+        const s = this.db.data.settings;
+        if (s.autoRest) Alpine.store('timer').start(s.rest);
+      }
+    },
+    addExercise() {
+      const ex = this.db.addExercise(this.a.type, this.newName);
+      if (ex) { Alpine.store('ui').toast(`"${ex.name}" נוסף לאימון ${this.a.type}`); this.newName = ''; }
+    },
+    async finish() {
+      const ui = Alpine.store('ui'), st = this.stats;
+      let includePending = false;
+      if (st.pending) {
+        includePending = await ui.confirm({ title: `${st.pending} סטים לא סומנו`, body: 'מילאת משקל וחזרות אבל לא סימנת ✓. לכלול אותם באימון?', ok: 'כן, לכלול', cancel: 'לא' });
+      }
+      if (!st.done && !includePending) {
+        if (!(await ui.confirm({ title: 'לא נרשמו סטים', body: 'לסגור את האימון בלי לשמור?', ok: 'סגור בלי לשמור', danger: true }))) return;
+        this.db.data.active = null;
+        return this.end();
+      }
+      const summary = this.db.finish({ includePending });
+      this.end();
+      if (summary) ui.open('summary', summary);
+    },
+    async discard() {
+      if (!(await Alpine.store('ui').confirm({ title: 'לבטל את האימון?', body: 'הנתונים שהזנת באימון הזה לא יישמרו.', ok: 'בטל אימון', danger: true }))) return;
+      this.db.data.active = null;
+      this.end();
+    },
+    end() { Alpine.store('ui').live = false; Alpine.store('timer').stop(); Wake.off(); },
+  }));
+
+  /* Plan editor sheet – rename, delete, add, reorder (arrows + pointer drag) */
+  Alpine.data('planEditor', () => ({
+    type: 'A', newName: '', editId: null, editName: '', dragId: null,
+    init() { this.$watch('$store.ui.sheet', v => { if (v === 'plan') { this.type = Alpine.store('ui').payload || 'A'; this.editId = null; } }); },
+    get open() { return Alpine.store('ui').sheet === 'plan'; },
+    get plan() { return Alpine.store('db').plan(this.type); },
+    add() {
+      const ex = Alpine.store('db').addExercise(this.type, this.newName);
+      if (ex) { this.newName = ''; this.$refs.newInput.focus(); Alpine.store('ui').toast(`"${ex.name}" נוסף`); }
+    },
+    beginRename(ex) { this.editId = ex.id; this.editName = ex.name; },
+    commitRename(ex) { if (this.editId !== ex.id) return; const n = this.editName.trim(); if (n) ex.name = n; this.editId = null; },
+    async remove(ex) {
+      if (!(await Alpine.store('ui').confirm({ title: `להסיר את "${ex.name}"?`, body: 'התרגיל יוסר מהתוכנית. ההיסטוריה שלו נשמרת.', ok: 'הסר', danger: true }))) return;
+      Alpine.store('db').removeExercise(this.type, ex.id);
+    },
+    startDrag(e, id) {
+      e.preventDefault();
+      this.dragId = id;
+      haptic(8);
+      const move = ev => {
+        const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-plan-row]');
+        if (!row) return;
+        const from = this.plan.findIndex(x => x.id === this.dragId), to = +row.dataset.index;
+        if (from !== to && from > -1) { Alpine.store('db').move(this.type, from, to); haptic(6); }
+      };
+      const up = () => { this.dragId = null; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+    },
+  }));
+
+  /* Progress tab – exercise chart + volume chart + exercise log */
+  Alpine.data('progressView', () => ({
+    exId: null, metric: 'max', volMode: 'session',
+    init() {
+      const db = Alpine.store('db');
+      const withData = db.catalog.find(e => db.exHistory(e.id).length);
+      this.exId = (withData || db.catalog[0] || {}).id || null;
+    },
+    get groups() {
+      const c = Alpine.store('db').catalog;
+      return { A: c.filter(e => !e.archived && e.type === 'A'), B: c.filter(e => !e.archived && e.type === 'B'), archived: c.filter(e => e.archived) };
+    },
+    get history() { return this.exId ? Alpine.store('db').exHistory(this.exId) : []; },
+    get kpis() {
+      const h = this.history, m = this.metric;
+      if (!h.length) return [{ label: 'שיא משקל', value: '—' }, { label: '1RM משוער', value: '—' }, { label: 'שינוי', value: '—' }, { label: 'אימונים', value: 0 }];
+      const first = h[0][m], last = h[h.length - 1][m], pct = first ? ((last - first) / first) * 100 : 0;
+      return [
+        { label: 'שיא משקל', value: U.fmt(Math.max(...h.map(x => x.max))) + ' ק״ג' },
+        { label: '1RM משוער', value: U.fmt(Math.max(...h.map(x => x.e1rm)), 0) + ' ק״ג' },
+        { label: 'שינוי מההתחלה', value: (pct > 0 ? '+' : '') + U.fmt(pct, 0) + '%', cls: pct > 0 ? 'text-emerald-400' : pct < 0 ? 'text-rose-400' : '' },
+        { label: 'אימונים', value: h.length },
+      ];
+    },
+    draw() {
+      if (Alpine.store('ui').tab !== 'progress') return;
+      // read reactive deps synchronously, draw after DOM is visible
+      const h = this.history, m = this.metric;
+      const exLabels = h.map(x => U.dateTiny(x.date)), exData = h.map(x => U.round1(x[m]));
+      const ws = Alpine.store('db').asc.map(w => ({ date: w.date, type: w.type, vol: Math.round(U.wVolume(w)) }));
+      const mode = this.volMode;
+      this.$nextTick(() => {
+        if (h.length) Charts.line('exChart', exLabels, exData, '#10B981', 'ק״ג'); else Charts.destroy('exChart');
+        if (!ws.length) return Charts.destroy('volChart');
+        if (mode === 'session') {
+          const last = ws.slice(-24);
+          Charts.draw('volChart', {
+            type: 'bar',
+            data: { labels: last.map(w => U.dateTiny(w.date)), datasets: [{
+              data: last.map(w => w.vol), backgroundColor: last.map(w => (w.type === 'A' ? '#10B981' : '#38BDF8')),
+              borderRadius: 6, borderSkipped: false, maxBarThickness: 26,
+            }] },
+            options: Charts.options('ק״ג'),
+          });
+        } else {
+          const thisWeek = U.weekStart(U.todayISO());
+          const weeks = Array.from({ length: 12 }, (_, i) => U.addDays(thisWeek, (i - 11) * 7));
+          const sum = (wk, t) => ws.filter(w => U.weekStart(w.date) === wk && w.type === t).reduce((a, w) => a + w.vol, 0);
+          Charts.draw('volChart', {
+            type: 'bar',
+            data: { labels: weeks.map(U.dateTiny), datasets: [
+              { label: 'A', data: weeks.map(wk => sum(wk, 'A')), backgroundColor: '#10B981', borderRadius: 4, maxBarThickness: 26 },
+              { label: 'B', data: weeks.map(wk => sum(wk, 'B')), backgroundColor: '#38BDF8', borderRadius: 4, maxBarThickness: 26 },
+            ] },
+            options: Charts.options('ק״ג', { stacked: true }),
+          });
+        }
+      });
+    },
+  }));
+
+  /* Body tab – measurement cards + trend chart + table */
+  Alpine.data('bodyView', () => ({
+    metric: 'weight',
+    get field() { return FIELDS.find(f => f.k === this.metric); },
+    get rows() { return [...Alpine.store('db').data.measurements].sort((a, b) => b.date.localeCompare(a.date)); },
+    valuesOf(k) { return this.rows.filter(m => m[k] != null); },
+    latest(k) { const v = this.valuesOf(k); return v.length ? v[0][k] : null; },
+    delta(k) { const v = this.valuesOf(k); return v.length > 1 ? U.round1(v[0][k] - v[1][k]) : null; },
+    get points() { return this.valuesOf(this.metric).slice().reverse(); },
+    get reminder() {
+      const r = this.rows[0];
+      if (!r) return 'מומלץ למדוד כל 2–3 שבועות, באותה שעה ביום.';
+      const d = Math.round((U.toDate(U.todayISO()) - U.toDate(r.date)) / 864e5);
+      return d >= 14 ? `עברו ${d} ימים מהמדידה האחרונה – זמן למדוד 📏` : `מדידה אחרונה לפני ${d} ימים`;
+    },
+    async remove(m) {
+      if (!(await Alpine.store('ui').confirm({ title: 'למחוק את המדידה?', body: U.dateShort(m.date), ok: 'מחק', danger: true }))) return;
+      const db = Alpine.store('db');
+      db.data.measurements = db.data.measurements.filter(x => x.id !== m.id);
+    },
+    draw() {
+      if (Alpine.store('ui').tab !== 'body') return;
+      const pts = this.points, k = this.metric, unit = this.field.unit;
+      const labels = pts.map(p => U.dateTiny(p.date)), data = pts.map(p => p[k]);
+      this.$nextTick(() => pts.length ? Charts.line('bodyChart', labels, data, k === 'weight' ? '#F59E0B' : '#38BDF8', unit) : Charts.destroy('bodyChart'));
+    },
+  }));
+
+  /* New-measurement sheet */
+  Alpine.data('measureForm', () => ({
+    f: {},
+    init() { this.reset(); this.$watch('$store.ui.sheet', v => v === 'measure' && this.reset()); },
+    get open() { return Alpine.store('ui').sheet === 'measure'; },
+    reset() { this.f = { date: U.todayISO(), ...Object.fromEntries(FIELDS.map(x => [x.k, ''])) }; },
+    placeholder(k) {
+      const r = [...Alpine.store('db').data.measurements].sort((a, b) => b.date.localeCompare(a.date)).find(m => m[k] != null);
+      return r ? U.fmt(r[k]) : '—';
+    },
+    save() {
+      const m = { id: U.uid(), date: this.f.date || U.todayISO() };
+      let any = false;
+      FIELDS.forEach(x => { m[x.k] = U.num(this.f[x.k]); if (m[x.k] != null) any = true; });
+      if (!any) return Alpine.store('ui').toast('הזן לפחות ערך אחד', 'error');
+      Alpine.store('db').data.measurements.push(m);
+      Alpine.store('ui').close();
+      Alpine.store('ui').toast('המדידה נשמרה');
+    },
+  }));
+
+  /* ─────────── Wiring: autosave, ticker, lifecycle ─────────── */
+  Alpine.effect(() => Storage.save(JSON.stringify(Alpine.store('db').data)));   // deep-tracks every change
+
+  setInterval(() => {
+    const now = Date.now();
+    Alpine.store('clock').now = now;
+    Alpine.store('timer').tick(now);
+  }, 250);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Alpine.store('db').data.active) Wake.on();
+  });
+
+  if (loaded.migrated) setTimeout(() => Alpine.store('ui').toast('הנתונים מהגרסה הקודמת יובאו בהצלחה'), 600);
+  if (loaded.data.active) Wake.on();
+});
+
+/* ═══════════════════════════════════════════════════════════════════
+   BACKUP · JSON export / import
+   ═══════════════════════════════════════════════════════════════════ */
+const Backup = {
+  export() {
+    const blob = new Blob([JSON.stringify(Alpine.store('db').data, null, 2)], { type: 'application/json' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `forge-backup-${U.todayISO()}.json` });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    Alpine.store('ui').toast('קובץ הגיבוי ירד');
+  },
+  async import(e) {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const ui = Alpine.store('ui');
+    try {
+      const data = Storage.normalize(JSON.parse(await file.text()));
+      const ok = await ui.confirm({
+        title: 'לשחזר מגיבוי?',
+        body: `${data.workouts.length} אימונים · ${data.measurements.length} מדידות\nהנתונים הנוכחיים יוחלפו.`,
+        ok: 'שחזר', danger: true,
+      });
+      if (!ok) return;
+      Alpine.store('timer').stop();
+      Alpine.store('db').data = data;
+      ui.live = false; ui.close();
+      ui.toast('הגיבוי שוחזר בהצלחה');
+    } catch (err) {
+      ui.toast('הקובץ אינו גיבוי תקין', 'error');
+    }
+  },
+};
+</script>
+</body>
+</html>
