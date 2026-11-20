@@ -234,7 +234,9 @@
                 </div>
                 <p class="text-sm text-slate-400" x-text="$store.db.focus[t]"></p>
               </div>
-              <button class="icon-btn -ml-2 -mt-1" @click="$store.ui.open('plan', t)" :aria-label="'ערוך אימון ' + t" x-html="icon('PencilLine','h-[18px] w-[18px]')"></button>
+              <button class="btn btn-soft -ml-1 h-9 shrink-0 px-3 text-xs" @click="$store.ui.open('plan', t)" :aria-label="'ערוך וסדר את אימון ' + t">
+                <span x-html="icon('ArrowUpDown','h-4 w-4')"></span> עריכה וסדר
+              </button>
             </div>
 
             <ol class="mt-4 space-y-1.5">
@@ -622,7 +624,11 @@
     </div>
 
     <div class="px-5 pb-6">
-      <p class="mb-3 text-xs text-slate-500">גרור את <span class="inline-block align-middle" x-html="icon('GripVertical','h-3.5 w-3.5')"></span> כדי לשנות סדר, או השתמש בחיצים. הכל נשמר אוטומטית.</p>
+      <p class="mb-3 text-xs leading-relaxed text-slate-500">
+        גרור את <span class="inline-block align-middle" x-html="icon('GripVertical','h-3.5 w-3.5')"></span> למקום הרצוי,
+        <span class="inline-block align-middle" x-html="icon('ChevronsUp','h-3.5 w-3.5')"></span> מעביר תרגיל לראש הרשימה, והחיצים מזיזים צעד אחד.
+        לחיצה על שם תרגיל משנה את שמו או מוחקת אותו. הכל נשמר אוטומטית.
+      </p>
       <ul class="space-y-2">
         <template x-for="(ex, i) in plan" :key="ex.id">
           <li data-plan-row :data-index="i"
@@ -638,9 +644,16 @@
               <input class="field h-10 flex-1" x-model="editName" x-init="$nextTick(() => $el.focus())"
                      @keydown.enter.prevent="commitRename(ex)" @keydown.escape.stop="editId = null" @blur="commitRename(ex)">
             </template>
-            <button class="icon-btn h-9 w-9" :disabled="i === 0" @click="$store.db.move(type, i, i - 1)" aria-label="למעלה" x-html="icon('ArrowUp','h-4 w-4')"></button>
-            <button class="icon-btn h-9 w-9" :disabled="i === plan.length - 1" @click="$store.db.move(type, i, i + 1)" aria-label="למטה" x-html="icon('ArrowDown','h-4 w-4')"></button>
-            <button class="icon-btn h-9 w-9 hover:!bg-rose-500/10 hover:!text-rose-300" @click="remove(ex)" aria-label="מחק" x-html="icon('Trash2','h-4 w-4')"></button>
+            <template x-if="editId === ex.id">
+              <button class="icon-btn h-9 w-9 !text-rose-300 hover:!bg-rose-500/10" @mousedown.prevent @click="remove(ex)" aria-label="מחק" x-html="icon('Trash2','h-4 w-4')"></button>
+            </template>
+            <template x-if="editId !== ex.id">
+              <div class="flex shrink-0 items-center">
+                <button class="icon-btn h-9 w-9" :disabled="i === 0" @click="toTop(i)" aria-label="העבר לראש הרשימה" title="העבר לראש הרשימה" x-html="icon('ChevronsUp','h-[18px] w-[18px]')"></button>
+                <button class="icon-btn h-9 w-9" :disabled="i === 0" @click="$store.db.move(type, i, i - 1)" aria-label="למעלה" x-html="icon('ArrowUp','h-4 w-4')"></button>
+                <button class="icon-btn h-9 w-9" :disabled="i === plan.length - 1" @click="$store.db.move(type, i, i + 1)" aria-label="למטה" x-html="icon('ArrowDown','h-4 w-4')"></button>
+              </div>
+            </template>
           </li>
         </template>
       </ul>
@@ -899,9 +912,35 @@ function icon(name, cls = 'h-5 w-5', stroke = 2) {
    CORE · Domain defaults & persistence
    ═══════════════════════════════════════════════════════════════════ */
 const PROGRAM = {
-  A: ['חזה עליון', 'חזה רגיל', 'פרפר בכבלים', 'לחיצת חבל בפולי', 'פשיטת מרפקים מעל הראש', 'כתף אחורית'],
-  B: ['פולי עליון רחב', 'כפיפות מרפקים יד יד', 'פטישים', 'כפיפות מרפקים', 'סקוואט במכונה', 'תאומים', 'פשיטת רגל במכונה'],
+  A: [
+    'לחיצת חבל בפולי', 'חזה עליון', 'חזה רגיל', 'פרפר בכבלים', 'פשיטת מרפקים מעל הראש', 'כתף אחורית',
+    'חזה עליון עם דאמבלים', 'חזה רגיל עם דאמבלים', 'פרפר עם דאמבלים',
+    'יד אחורית עם דאמבל', 'יד אחורית עם משולש', 'יד אחורית עם מוט ישר',
+  ],
+  B: [
+    'פולי עליון רחב', 'כפיפות מרפקים יד יד', 'פטישים', 'כפיפות מרפקים', 'סקוואט במכונה', 'תאומים', 'פשיטת רגל במכונה',
+    'חתירה עם דאמבלים', 'גב יד יד', 'מתח',
+  ],
 };
+const DATA_VERSION = 3;
+const DEFAULT_REST = 120; // seconds
+
+/**
+ * v3 migration: rebuild each plan in the new default order.
+ * Exercises are matched by name so their existing ids – and therefore their history – are kept.
+ * Exercises the user added themselves (not in the defaults) stay, appended at the end.
+ */
+function migratePlans(plans) {
+  const out = {};
+  ['A', 'B'].forEach(t => {
+    const current = plans[t] || [];
+    const byName = new Map(current.map(e => [e.name.trim(), e]));
+    const ordered = PROGRAM[t].map(name => byName.get(name) || { id: U.uid(), name });
+    const extras = current.filter(e => !PROGRAM[t].includes(e.name.trim()));
+    out[t] = [...ordered, ...extras];
+  });
+  return out;
+}
 const FOCUS = { A: 'חזה · יד אחורית · כתף אחורית', B: 'גב · יד קדמית · רגליים' };
 const FIELDS = [
   { k: 'weight', label: 'משקל גוף', unit: 'ק״ג' },
@@ -913,12 +952,12 @@ const FIELDS = [
 ];
 
 const freshData = () => ({
-  version: 2,
+  version: DATA_VERSION,
   plans: { A: PROGRAM.A.map(name => ({ id: U.uid(), name })), B: PROGRAM.B.map(name => ({ id: U.uid(), name })) },
   workouts: [],      // [{id,type,date,startedAt,endedAt,exercises:[{exId,name,sets:[{w,r}]}]}]
   measurements: [],  // [{id,date,weight,chest,waist,arm,thigh,hips}]
   active: null,      // {type,startedAt,sets:{[exId]:[{w,r,done}]}}
-  settings: { rest: 90, autoRest: true, sound: true },
+  settings: { rest: DEFAULT_REST, autoRest: true, sound: true },
 });
 
 const Storage = {
@@ -927,12 +966,18 @@ const Storage = {
   normalize(raw) {
     if (!raw || !raw.plans || !Array.isArray(raw.plans.A) || !Array.isArray(raw.plans.B)) throw new Error('invalid');
     const d = freshData();
-    return {
-      ...d, ...raw, version: 2,
+    const data = {
+      ...d, ...raw, version: DATA_VERSION,
       workouts: Array.isArray(raw.workouts) ? raw.workouts : [],
       measurements: Array.isArray(raw.measurements) ? raw.measurements : [],
       settings: { ...d.settings, ...(raw.settings || {}) },
     };
+    if ((raw.version || 1) < 3) {               // one-time upgrade to the v3 program
+      data.plans = migratePlans(raw.plans);
+      data.settings.rest = DEFAULT_REST;
+      data.upgraded = true;
+    }
+    return data;
   },
   load() {
     try {
@@ -1424,20 +1469,46 @@ document.addEventListener('alpine:init', () => {
       if (!(await Alpine.store('ui').confirm({ title: `להסיר את "${ex.name}"?`, body: 'התרגיל יוסר מהתוכנית. ההיסטוריה שלו נשמרת.', ok: 'הסר', danger: true }))) return;
       Alpine.store('db').removeExercise(this.type, ex.id);
     },
+    toTop(i) {
+      const ex = this.plan[i];
+      Alpine.store('db').move(this.type, i, 0);
+      haptic(10);
+      Alpine.store('ui').toast(`"${ex.name}" הועבר לראש הרשימה`);
+    },
+    /** Pointer drag (touch + mouse). The sheet auto-scrolls while the finger rests near its top/bottom edge. */
     startDrag(e, id) {
       e.preventDefault();
       this.dragId = id;
       haptic(8);
-      const move = ev => {
-        const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-plan-row]');
+      const panel = e.target.closest('.sheet-panel');
+      let x = e.clientX, y = e.clientY, raf = 0;
+      const reorder = () => {
+        const row = document.elementFromPoint(x, y)?.closest('[data-plan-row]');
         if (!row) return;
-        const from = this.plan.findIndex(x => x.id === this.dragId), to = +row.dataset.index;
+        const from = this.plan.findIndex(ex => ex.id === this.dragId), to = +row.dataset.index;
         if (from !== to && from > -1) { Alpine.store('db').move(this.type, from, to); haptic(6); }
       };
-      const up = () => { this.dragId = null; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+      const loop = () => {
+        if (panel) {
+          const r = panel.getBoundingClientRect(), edge = 80;
+          if (y < r.top + edge) panel.scrollTop -= Math.ceil((r.top + edge - y) / 6);
+          else if (y > r.bottom - edge) panel.scrollTop += Math.ceil((y - (r.bottom - edge)) / 6);
+        }
+        reorder();
+        raf = requestAnimationFrame(loop);
+      };
+      const move = ev => { x = ev.clientX; y = ev.clientY; };
+      const up = () => {
+        cancelAnimationFrame(raf);
+        this.dragId = null;
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+      };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
       window.addEventListener('pointercancel', up);
+      raf = requestAnimationFrame(loop);
     },
   }));
 
@@ -1565,6 +1636,8 @@ document.addEventListener('alpine:init', () => {
   });
 
   if (loaded.migrated) setTimeout(() => Alpine.store('ui').toast('הנתונים מהגרסה הקודמת יובאו בהצלחה'), 600);
+  else if (loaded.data.upgraded) setTimeout(() => Alpine.store('ui').toast('התוכנית עודכנה: תרגילים חדשים ומנוחה של 2 דק׳'), 600);
+  delete Alpine.store('db').data.upgraded;      // reactive delete → autosave drops the flag
   if (loaded.data.active) Wake.on();
 });
 
