@@ -769,6 +769,9 @@
             <h2 class="text-xl font-extrabold" x-text="'אימון ' + w.type"></h2>
             <p class="text-sm text-slate-400" x-text="U.dateLong(w.date)"></p>
           </div>
+          <button class="btn btn-soft h-10 shrink-0 px-3 text-sm" @click="startEdit()">
+            <span x-html="icon('PencilLine','h-4 w-4')"></span> ערוך
+          </button>
           <button class="icon-btn" @click="$store.ui.close()" aria-label="סגור" x-html="icon('X')"></button>
         </div>
         <div class="mt-4 grid grid-cols-3 gap-2">
@@ -809,7 +812,7 @@
        class="sheet-panel p-5" @keydown.escape.window="open && $store.ui.close()">
     <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/15 lg:hidden"></div>
     <div class="mb-5 flex items-center justify-between">
-      <div><p class="eyebrow">Forge</p><h2 class="text-xl font-extrabold">הגדרות וגיבוי</h2></div>
+      <div><p class="eyebrow" x-text="'Forge · גרסה ' + APP_VERSION"></p><h2 class="text-xl font-extrabold">הגדרות וגיבוי</h2></div>
       <button class="icon-btn" @click="$store.ui.close()" aria-label="סגור" x-html="icon('X')"></button>
     </div>
 
@@ -984,6 +987,7 @@ const PROGRAM = {
     'חתירה עם דאמבלים', 'גב יד יד', 'מתח',
   ],
 };
+const APP_VERSION = '2026.11.29-2';   // bump on every release – drives the auto-updater below
 const DATA_VERSION = 3;
 const DEFAULT_REST = 120; // seconds
 
@@ -1776,7 +1780,36 @@ document.addEventListener('alpine:init', () => {
   else if (loaded.data.upgraded) setTimeout(() => Alpine.store('ui').toast('התוכנית עודכנה: תרגילים חדשים ומנוחה של 2 דק׳'), 600);
   delete Alpine.store('db').data.upgraded;      // reactive delete → autosave drops the flag
   if (loaded.data.active) Wake.on();
+
+  Updater.check();
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && Updater.check());
 });
+
+/* ═══════════════════════════════════════════════════════════════════
+   UPDATER · phones (esp. home-screen apps) keep serving a cached page.
+   On launch / resume we fetch the page bypassing the cache, and if its
+   APP_VERSION differs we reload through a versioned URL (= new cache key).
+   Data lives in LocalStorage, so reloading never loses anything.
+   ═══════════════════════════════════════════════════════════════════ */
+const Updater = {
+  busy: false,
+  async check() {
+    if (this.busy || !/^https?:$/.test(location.protocol)) return;
+    const ui = Alpine.store('ui');
+    if (ui.sheet || ui.dialog.open) return;          // never yank the page out from under an open form
+    this.busy = true;
+    try {
+      const res = await fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' });
+      const m = (await res.text()).match(/const APP_VERSION = '([^']+)'/);
+      if (m && m[1] !== APP_VERSION) {
+        ui.toast('גרסה חדשה זמינה – מעדכן…');
+        setTimeout(() => location.replace(location.pathname + '?v=' + encodeURIComponent(m[1])), 900);
+        return;
+      }
+    } catch (e) { /* offline – keep the current version */ }
+    this.busy = false;
+  },
+};
 
 /* ═══════════════════════════════════════════════════════════════════
    BACKUP · JSON export / import
