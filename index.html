@@ -694,13 +694,72 @@
 </div>
 
 <!-- ════════════════════════ SHEET: Workout detail ════════════════════════ -->
-<div x-data="{ get open() { return $store.ui.sheet === 'workout' }, get w() { return $store.ui.sheet === 'workout' && $store.db.data.workouts.find(x => x.id === $store.ui.payload) } }"
+<div x-data="workoutSheet"
      class="fixed inset-0 z-50 flex items-end justify-center lg:items-center lg:p-6" :class="!open && 'pointer-events-none'" x-cloak>
   <div x-show="open" x-transition:enter="m-fade" x-transition:enter-start="m-fade-from" x-transition:leave="m-fade" x-transition:leave-end="m-fade-from"
-       class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="$store.ui.close()"></div>
+       class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="requestClose()"></div>
   <div x-show="open" x-transition:enter="m-sheet" x-transition:enter-start="m-sheet-from" x-transition:leave="m-sheet" x-transition:leave-end="m-sheet-from"
-       class="sheet-panel p-5" @keydown.escape.window="open && $store.ui.close()">
-    <template x-if="w">
+       class="sheet-panel" :class="draft ? 'p-0' : 'p-5'" @keydown.escape.window="open && !$store.ui.dialog.open && requestClose()">
+
+    <!-- ── Edit mode ── -->
+    <template x-if="w && draft">
+      <div>
+        <div class="sticky top-0 z-10 border-b border-white/5 bg-ink-900/95 px-5 pb-3 pt-3 backdrop-blur-xl">
+          <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/15 lg:hidden"></div>
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="eyebrow">עריכת אימון</p>
+              <h2 class="text-xl font-extrabold" x-text="'אימון ' + w.type"></h2>
+            </div>
+            <button class="icon-btn" @click="requestClose()" aria-label="סגור" x-html="icon('X')"></button>
+          </div>
+        </div>
+
+        <div class="space-y-3 px-5 pb-4 pt-4">
+          <div>
+            <label class="label">תאריך האימון</label>
+            <input type="date" class="field" x-model="draft.date" :max="U.todayISO()">
+          </div>
+
+          <template x-for="(e, ei) in draft.exercises" :key="e.exId">
+            <div class="rounded-2xl border border-white/[0.06] bg-ink-850 p-3">
+              <div class="mb-2 flex items-center gap-2">
+                <p class="flex-1 font-semibold" x-text="e.name"></p>
+                <button class="icon-btn h-8 w-8 hover:!bg-rose-500/10 hover:!text-rose-300" @click="removeExercise(ei)" :aria-label="'הסר את ' + e.name" x-html="icon('Trash2','h-4 w-4')"></button>
+              </div>
+              <div class="grid grid-cols-[2rem_1fr_1fr_2.25rem] items-center gap-1.5 px-1 pb-1 text-[11px] font-semibold text-slate-500">
+                <span class="text-center">סט</span><span class="text-center">ק״ג</span><span class="text-center">חזרות</span><span></span>
+              </div>
+              <template x-for="(s, si) in e.sets" :key="si">
+                <div class="grid grid-cols-[2rem_1fr_1fr_2.25rem] items-center gap-1.5 px-1 py-0.5">
+                  <span class="text-center text-sm font-bold tabular-nums text-slate-400" x-text="si + 1"></span>
+                  <input class="set-input" inputmode="decimal" x-model="s.w" @focus="$event.target.select()" :class="U.num(s.w) == null && '!border-rose-500/50'">
+                  <input class="set-input" inputmode="numeric" x-model="s.r" @focus="$event.target.select()" :class="U.num(s.r) == null && '!border-rose-500/50'">
+                  <button class="icon-btn h-9 w-9 hover:!text-rose-300" @click="e.sets.splice(si, 1)" aria-label="מחק סט" x-html="icon('X','h-4 w-4')"></button>
+                </div>
+              </template>
+              <button class="btn btn-soft mt-1.5 h-9 w-full text-xs" @click="addSet(e)"><span x-html="icon('Plus','h-4 w-4')"></span> הוסף סט</button>
+            </div>
+          </template>
+
+          <div x-show="missing.length" class="flex gap-2">
+            <select class="field" x-model="addId">
+              <option value="">+ הוסף תרגיל שביצעת…</option>
+              <template x-for="m in missing" :key="m.id"><option :value="m.id" x-text="m.name"></option></template>
+            </select>
+            <button class="btn btn-soft h-12 shrink-0" :disabled="!addId" @click="addExercise()">הוסף</button>
+          </div>
+        </div>
+
+        <div class="sticky bottom-0 grid grid-cols-2 gap-2 border-t border-white/5 bg-ink-900/95 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl">
+          <button class="btn btn-soft h-12" @click="cancelEdit()">ביטול</button>
+          <button class="btn btn-primary h-12" @click="save()"><span x-html="icon('Check','h-5 w-5',2.6)"></span> שמור שינויים</button>
+        </div>
+      </div>
+    </template>
+
+    <!-- ── View mode ── -->
+    <template x-if="w && !draft">
       <div>
         <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/15 lg:hidden"></div>
         <div class="flex items-start gap-3">
@@ -732,7 +791,10 @@
             </div>
           </template>
         </div>
-        <button class="btn btn-danger mt-5 w-full" @click="$store.ui.deleteWorkout(w.id)"><span x-html="icon('Trash2','h-4 w-4')"></span> מחק אימון</button>
+        <div class="mt-5 grid grid-cols-2 gap-2">
+          <button class="btn btn-soft" @click="startEdit()"><span x-html="icon('PencilLine','h-4 w-4')"></span> ערוך אימון</button>
+          <button class="btn btn-danger" @click="$store.ui.deleteWorkout(w.id)"><span x-html="icon('Trash2','h-4 w-4')"></span> מחק אימון</button>
+        </div>
       </div>
     </template>
   </div>
@@ -1598,6 +1660,81 @@ document.addEventListener('alpine:init', () => {
       const pts = this.points, k = this.metric, unit = this.field.unit;
       const labels = pts.map(p => U.dateTiny(p.date)), data = pts.map(p => p[k]);
       this.$nextTick(() => pts.length ? Charts.line('bodyChart', labels, data, k === 'weight' ? '#F59E0B' : '#38BDF8', unit) : Charts.destroy('bodyChart'));
+    },
+  }));
+
+  /* Saved-workout sheet – view, edit (fix weights/reps/sets, date, exercises) */
+  Alpine.data('workoutSheet', () => ({
+    draft: null,   // editable copy; null = view mode
+    addId: '',
+    init() { this.$watch('$store.ui.sheet', () => { this.draft = null; this.addId = ''; }); },
+    get open() { return Alpine.store('ui').sheet === 'workout'; },
+    get w() { return this.open && Alpine.store('db').data.workouts.find(x => x.id === Alpine.store('ui').payload); },
+    /** plan exercises of this workout's type that aren't in the draft yet */
+    get missing() {
+      if (!this.draft || !this.w) return [];
+      const have = new Set(this.draft.exercises.map(e => e.exId));
+      return Alpine.store('db').plan(this.w.type).filter(e => !have.has(e.id));
+    },
+    get dirty() {
+      return !!this.draft && JSON.stringify(this.draft) !== JSON.stringify(this.toDraft(this.w));
+    },
+    toDraft(w) {
+      return {
+        date: w.date,
+        exercises: w.exercises.map(e => ({ exId: e.exId, name: e.name, sets: e.sets.map(s => ({ w: String(s.w), r: String(s.r) })) })),
+      };
+    },
+    startEdit() { this.draft = this.toDraft(this.w); },
+    async cancelEdit() {
+      if (this.dirty && !(await Alpine.store('ui').confirm({ title: 'לבטל את השינויים?', body: 'השינויים שעשית לא יישמרו.', ok: 'בטל שינויים', cancel: 'המשך לערוך', danger: true }))) return;
+      this.draft = null;
+    },
+    async requestClose() {
+      if (this.dirty && !(await Alpine.store('ui').confirm({ title: 'לסגור בלי לשמור?', body: 'השינויים שעשית באימון לא יישמרו.', ok: 'סגור', cancel: 'המשך לערוך', danger: true }))) return;
+      Alpine.store('ui').close();
+    },
+    addSet(e) {
+      const last = e.sets[e.sets.length - 1];
+      e.sets.push({ w: last ? last.w : '', r: last ? last.r : '' });
+    },
+    async removeExercise(i) {
+      const e = this.draft.exercises[i];
+      if (!(await Alpine.store('ui').confirm({ title: `להסיר את "${e.name}" מהאימון?`, body: 'כל הסטים של התרגיל באימון הזה יימחקו.', ok: 'הסר', danger: true }))) return;
+      this.draft.exercises.splice(i, 1);
+    },
+    addExercise() {
+      const ex = Alpine.store('db').plan(this.w.type).find(e => e.id === this.addId);
+      if (!ex) return;
+      const prev = Alpine.store('db').lastSets(ex.id);
+      const sets = prev ? prev.sets.map(s => ({ w: String(s.w), r: String(s.r) })) : [{ w: '', r: '' }];
+      // keep the plan's order inside the workout
+      const order = Alpine.store('db').plan(this.w.type).map(e => e.id);
+      this.draft.exercises.push({ exId: ex.id, name: ex.name, sets });
+      this.draft.exercises.sort((a, b) => (order.indexOf(a.exId) + 1 || 999) - (order.indexOf(b.exId) + 1 || 999));
+      this.addId = '';
+    },
+    save() {
+      const ui = Alpine.store('ui'), d = this.draft;
+      const bad = d.exercises.some(e => e.sets.some(s => U.num(s.w) == null || U.num(s.r) == null || U.num(s.r) < 0 || U.num(s.w) < 0));
+      if (bad) return ui.toast('יש סט עם משקל או חזרות חסרים', 'error');
+      const exercises = d.exercises
+        .map(e => ({ exId: e.exId, name: e.name, sets: e.sets.map(s => ({ w: U.num(s.w), r: Math.round(U.num(s.r)) })) }))
+        .filter(e => e.sets.length);
+      if (!exercises.length) return ui.toast('לא נשארו סטים. כדי להסיר את האימון, מחק אותו.', 'error');
+      if (!d.date) return ui.toast('בחר תאריך', 'error');
+
+      const w = this.w;
+      if (d.date !== w.date) {               // move the timestamps with the date so sorting stays right
+        const shift = U.toDate(d.date) - U.toDate(w.date);
+        w.startedAt += shift;
+        w.endedAt += shift;
+        w.date = d.date;
+      }
+      w.exercises = exercises;
+      w.editedAt = Date.now();
+      this.draft = null;
+      ui.toast('האימון עודכן');
     },
   }));
 
