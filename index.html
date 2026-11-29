@@ -333,7 +333,57 @@
     <section x-show="$store.ui.tab === 'progress'" x-cloak x-data="progressView" x-effect="draw()"
              x-transition:enter="m-tab" x-transition:enter-start="m-tab-from">
 
-      <div class="card p-4 lg:p-5">
+      <!-- Scope: single exercise / whole workout A / whole workout B -->
+      <div class="seg mb-4 lg:w-96">
+        <button :class="scope === 'ex' && 'on'" @click="scope = 'ex'">תרגיל בודד</button>
+        <button :class="scope === 'A' && 'on'" @click="scope = 'A'">אימון A</button>
+        <button :class="scope === 'B' && 'on'" @click="scope = 'B'">אימון B</button>
+      </div>
+
+      <!-- ── Workout overview: every exercise of A or B with its own mini chart ── -->
+      <div x-show="scope !== 'ex'" class="card p-4 lg:p-5">
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p class="eyebrow" x-text="'כל התרגילים באימון ' + scope"></p>
+            <p class="mt-1 text-sm text-slate-400">
+              <span class="font-bold text-emerald-400" x-text="planCards.filter(c => c.pct > 0).length"></span> עולים ·
+              <span class="font-bold text-slate-300" x-text="planCards.filter(c => c.n).length"></span> מתוך <span x-text="planCards.length"></span> עם נתונים
+            </p>
+          </div>
+          <div class="seg lg:w-80">
+            <button :class="metric === 'max' && 'on'" @click="metric = 'max'">משקל עבודה</button>
+            <button :class="metric === 'e1rm' && 'on'" @click="metric = 'e1rm'">1RM משוער</button>
+            <button :class="metric === 'volume' && 'on'" @click="metric = 'volume'">נפח</button>
+          </div>
+        </div>
+
+        <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <template x-for="c in planCards" :key="c.id">
+            <button class="group rounded-2xl border border-white/[0.06] bg-ink-850 p-3 text-right transition hover:border-white/15" @click="openExercise(c.id)">
+              <div class="flex items-start gap-2">
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-semibold" x-text="c.name"></p>
+                  <p class="mt-0.5 text-xl font-extrabold tabular-nums">
+                    <span x-text="c.n ? U.fmt(c.last, metric === 'volume' ? 0 : 1) : '—'"></span>
+                    <span class="text-xs font-medium text-slate-500" x-show="c.n">ק״ג</span>
+                  </p>
+                </div>
+                <span x-show="c.n > 1" dir="ltr" class="chip"
+                      :class="c.pct > 0 ? 'bg-emerald-500/10 text-emerald-300' : c.pct < 0 ? 'bg-rose-500/10 text-rose-300' : 'bg-white/5 text-slate-400'"
+                      x-text="(c.pct > 0 ? '+' : '') + U.fmt(c.pct, 0) + '%'"></span>
+              </div>
+              <div class="relative mt-2 h-24" x-show="c.n"><canvas :id="'mini-' + c.id"></canvas></div>
+              <div x-show="!c.n" class="mt-2 grid h-24 place-items-center rounded-xl border border-dashed border-white/10 text-xs text-slate-500">עוד אין ביצועים</div>
+              <p class="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+                <span x-text="c.n + ' אימונים'"></span>
+                <span class="flex items-center gap-1 transition group-hover:text-slate-300">לגרף המלא <span x-html="icon('ChevronLeft','h-3.5 w-3.5')"></span></span>
+              </p>
+            </button>
+          </template>
+        </div>
+      </div>
+
+      <div x-show="scope === 'ex'" class="card p-4 lg:p-5">
         <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
           <div class="relative flex-1">
             <select x-model="exId" class="field appearance-none pl-10 font-semibold">
@@ -369,10 +419,10 @@
 
       <div class="mt-4 grid gap-4 lg:grid-cols-5">
         <!-- Volume -->
-        <div class="card p-4 lg:col-span-3 lg:p-5">
+        <div class="card p-4 lg:p-5" :class="scope === 'ex' ? 'lg:col-span-3' : 'lg:col-span-5'">
           <div class="flex items-center justify-between gap-3">
             <div>
-              <p class="eyebrow">נפח אימון כולל</p>
+              <p class="eyebrow" x-text="scope === 'ex' ? 'נפח אימון כולל' : 'נפח אימון ' + scope"></p>
               <p class="mt-1 text-xs text-slate-500">משקל × חזרות, בק״ג</p>
             </div>
             <div class="seg w-44">
@@ -383,13 +433,13 @@
           <div class="relative mt-4 h-60" x-show="$store.db.data.workouts.length"><canvas id="volChart"></canvas></div>
           <div x-show="!$store.db.data.workouts.length" class="mt-4 grid h-44 place-items-center rounded-xl border border-dashed border-white/10 text-sm text-slate-500">אין עדיין אימונים</div>
           <div class="mt-3 flex gap-4 text-xs text-slate-400">
-            <span class="inline-flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-sm bg-emerald-500"></i>אימון A</span>
-            <span class="inline-flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-sm bg-sky-400"></i>אימון B</span>
+            <span x-show="scope !== 'B'" class="inline-flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-sm bg-emerald-500"></i>אימון A</span>
+            <span x-show="scope !== 'A'" class="inline-flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-sm bg-sky-400"></i>אימון B</span>
           </div>
         </div>
 
         <!-- Exercise log -->
-        <div class="card overflow-hidden lg:col-span-2">
+        <div x-show="scope === 'ex'" class="card overflow-hidden lg:col-span-2">
           <div class="flex items-center justify-between p-4 pb-2 lg:p-5 lg:pb-2">
             <p class="eyebrow">יומן ביצועים</p>
             <span class="text-xs text-slate-500" x-text="history.length + ' אימונים'"></span>
@@ -987,7 +1037,7 @@ const PROGRAM = {
     'חתירה עם דאמבלים', 'גב יד יד', 'מתח',
   ],
 };
-const APP_VERSION = '2026.11.29-2';   // bump on every release – drives the auto-updater below
+const APP_VERSION = '2026.11.29-3';   // bump on every release – drives the auto-updater below
 const DATA_VERSION = 3;
 const DEFAULT_REST = 120; // seconds
 
@@ -1137,6 +1187,22 @@ const Charts = {
         y: { stacked, grid: { color: 'rgba(255,255,255,0.05)' }, border: { display: false }, ticks: { maxTicksLimit: 5, padding: 8, callback: v => U.fmt(v, 0) } },
       },
     };
+  },
+  /** compact sparkline-style chart for the workout overview cards (tooltip kept, axes hidden) */
+  mini(id, labels, data, color, unit) {
+    const options = this.options(unit);
+    options.scales.x.display = false;
+    options.scales.y.display = false;
+    options.layout.padding = { top: 6, bottom: 4, left: 6, right: 6 };
+    options.animation = { duration: 400 };
+    this.draw(id, {
+      type: 'line',
+      data: { labels, datasets: [{
+        data, borderColor: color, backgroundColor: this.gradient(color), fill: true, tension: 0.35, borderWidth: 2,
+        pointRadius: data.length === 1 ? 3 : 0, pointHoverRadius: 4, pointBackgroundColor: color,
+      }] },
+      options,
+    });
   },
   line(id, labels, data, color, unit) {
     this.draw(id, {
@@ -1581,6 +1647,7 @@ document.addEventListener('alpine:init', () => {
   /* Progress tab – exercise chart + volume chart + exercise log */
   Alpine.data('progressView', () => ({
     exId: null, metric: 'max', volMode: 'session',
+    scope: 'ex',   // 'ex' = single exercise, 'A' / 'B' = every exercise of that workout
     init() {
       const db = Alpine.store('db');
       const withData = db.catalog.find(e => db.exHistory(e.id).length);
@@ -1591,6 +1658,25 @@ document.addEventListener('alpine:init', () => {
       return { A: c.filter(e => !e.archived && e.type === 'A'), B: c.filter(e => !e.archived && e.type === 'B'), archived: c.filter(e => e.archived) };
     },
     get history() { return this.exId ? Alpine.store('db').exHistory(this.exId) : []; },
+    /** one summary per exercise of workout A/B (in plan order) for the overview grid */
+    get planCards() {
+      if (this.scope === 'ex') return [];
+      const db = Alpine.store('db'), m = this.metric;
+      return db.plan(this.scope).map(ex => {
+        const h = db.exHistory(ex.id);
+        const first = h.length ? h[0][m] : 0, last = h.length ? h[h.length - 1][m] : 0;
+        return {
+          id: ex.id, name: ex.name, n: h.length, last,
+          pct: first ? ((last - first) / first) * 100 : 0,
+          labels: h.map(x => U.dateTiny(x.date)), data: h.map(x => U.round1(x[m])),
+        };
+      });
+    },
+    openExercise(id) {
+      this.exId = id;
+      this.scope = 'ex';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
     get kpis() {
       const h = this.history, m = this.metric;
       if (!h.length) return [{ label: 'שיא משקל', value: '—' }, { label: '1RM משוער', value: '—' }, { label: 'שינוי', value: '—' }, { label: 'אימונים', value: 0 }];
@@ -1605,12 +1691,19 @@ document.addEventListener('alpine:init', () => {
     draw() {
       if (Alpine.store('ui').tab !== 'progress') return;
       // read reactive deps synchronously, draw after DOM is visible
-      const h = this.history, m = this.metric;
+      const scope = this.scope, h = this.history, m = this.metric;
       const exLabels = h.map(x => U.dateTiny(x.date)), exData = h.map(x => U.round1(x[m]));
-      const ws = Alpine.store('db').asc.map(w => ({ date: w.date, type: w.type, vol: Math.round(U.wVolume(w)) }));
+      const cards = this.planCards;
+      const ws = Alpine.store('db').asc
+        .filter(w => scope === 'ex' || w.type === scope)
+        .map(w => ({ date: w.date, type: w.type, vol: Math.round(U.wVolume(w)) }));
       const mode = this.volMode;
       this.$nextTick(() => {
-        if (h.length) Charts.line('exChart', exLabels, exData, '#10B981', 'ק״ג'); else Charts.destroy('exChart');
+        if (scope === 'ex' && h.length) Charts.line('exChart', exLabels, exData, '#10B981', 'ק״ג'); else Charts.destroy('exChart');
+        // overview mini charts – drop the old set, draw the current workout's
+        Object.keys(Charts.instances).filter(id => id.startsWith('mini-')).forEach(id => Charts.destroy(id));
+        const color = scope === 'B' ? '#38BDF8' : '#10B981';
+        cards.filter(c => c.n).forEach(c => Charts.mini('mini-' + c.id, c.labels, c.data, color, 'ק״ג'));
         if (!ws.length) return Charts.destroy('volChart');
         if (mode === 'session') {
           const last = ws.slice(-24);
@@ -1631,7 +1724,7 @@ document.addEventListener('alpine:init', () => {
             data: { labels: weeks.map(U.dateTiny), datasets: [
               { label: 'A', data: weeks.map(wk => sum(wk, 'A')), backgroundColor: '#10B981', borderRadius: 4, maxBarThickness: 26 },
               { label: 'B', data: weeks.map(wk => sum(wk, 'B')), backgroundColor: '#38BDF8', borderRadius: 4, maxBarThickness: 26 },
-            ] },
+            ].filter(d => scope === 'ex' || d.label === scope) },
             options: Charts.options('ק״ג', { stacked: true }),
           });
         }
