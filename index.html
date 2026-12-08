@@ -468,10 +468,13 @@
     <section x-show="$store.ui.tab === 'body'" x-cloak x-data="bodyView" x-effect="draw()"
              x-transition:enter="m-tab" x-transition:enter-start="m-tab-from">
 
-      <div class="mb-4 flex items-center justify-between gap-3">
-        <p class="text-sm text-slate-400" x-text="reminder"></p>
-        <button class="btn btn-primary shrink-0" @click="$store.ui.open('measure')">
+      <p class="mb-3 text-sm text-slate-400" x-text="reminder"></p>
+      <div class="mb-4 grid gap-2" :class="rows.length ? 'grid-cols-2' : 'grid-cols-1'">
+        <button class="btn btn-primary" @click="$store.ui.open('measure')">
           <span x-html="icon('Plus','h-4 w-4',2.6)"></span> מדידה חדשה
+        </button>
+        <button x-show="rows.length" class="btn btn-soft" @click="$store.ui.open('measure', rows[0].id)">
+          <span x-html="icon('PencilLine','h-4 w-4')"></span> ערוך מדידה אחרונה
         </button>
       </div>
 
@@ -500,33 +503,33 @@
         <div x-show="!points.length" class="mt-4 grid h-44 place-items-center rounded-xl border border-dashed border-white/10 text-sm text-slate-500">הוסף מדידה כדי לראות מגמה</div>
       </div>
 
-      <div class="mb-3 mt-8"><p class="eyebrow">היסטוריית מדידות</p></div>
-      <div class="card overflow-x-auto">
-        <table class="w-full min-w-[560px] text-sm">
-          <thead>
-            <tr class="text-xs text-slate-500">
-              <th class="px-4 py-3 text-right font-medium">תאריך</th>
-              <template x-for="f in FIELDS" :key="f.k"><th class="px-3 py-3 text-right font-medium" x-text="f.label"></th></template>
-              <th class="w-12"></th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-white/5">
-            <template x-for="m in rows" :key="m.id">
-              <tr class="tabular-nums">
-                <td class="px-4 py-3 font-semibold" x-text="U.dateShort(m.date)"></td>
-                <template x-for="f in FIELDS" :key="f.k"><td class="px-3 py-3 text-slate-300" x-text="U.fmt(m[f.k])"></td></template>
-                <td class="px-2">
-                  <div class="flex">
-                    <button class="icon-btn h-8 w-8" @click="$store.ui.open('measure', m.id)" aria-label="ערוך מדידה" x-html="icon('PencilLine','h-4 w-4')"></button>
-                    <button class="icon-btn h-8 w-8 hover:!text-rose-300" @click="remove(m)" aria-label="מחק" x-html="icon('Trash2','h-4 w-4')"></button>
-                  </div>
-                </td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
-        <p x-show="!rows.length" class="p-6 text-center text-sm text-slate-500">עוד לא נשמרו מדידות</p>
+      <div class="mb-3 mt-8 flex items-center justify-between">
+        <p class="eyebrow">היסטוריית מדידות</p>
+        <p class="text-xs text-slate-500">לחץ על "ערוך" כדי לתקן מדידה</p>
       </div>
+      <!-- One card per measurement – fits a phone screen, the edit button is always visible -->
+      <div class="grid gap-2.5 lg:grid-cols-2">
+        <template x-for="m in rows" :key="m.id">
+          <div class="card p-4">
+            <div class="flex items-center gap-2">
+              <p class="flex-1 font-bold" x-text="U.dateLong(m.date)"></p>
+              <button class="btn btn-soft h-9 px-3 text-xs" @click="$store.ui.open('measure', m.id)" aria-label="ערוך מדידה">
+                <span x-html="icon('PencilLine','h-4 w-4')"></span> ערוך
+              </button>
+              <button class="icon-btn h-9 w-9 hover:!bg-rose-500/10 hover:!text-rose-300" @click="remove(m)" aria-label="מחק מדידה" x-html="icon('Trash2','h-4 w-4')"></button>
+            </div>
+            <div class="mt-3 grid grid-cols-3 gap-2">
+              <template x-for="f in FIELDS" :key="f.k">
+                <div class="rounded-xl bg-ink-800/70 px-2.5 py-2">
+                  <p class="text-[11px] text-slate-500" x-text="f.label"></p>
+                  <p class="font-bold tabular-nums"><span x-text="U.fmt(m[f.k])"></span> <span class="text-[10px] font-medium text-slate-500" x-show="m[f.k] != null" x-text="f.unit"></span></p>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+      </div>
+      <p x-show="!rows.length" class="card p-6 text-center text-sm text-slate-500">עוד לא נשמרו מדידות</p>
     </section>
   </div>
 </main>
@@ -1044,7 +1047,7 @@ const PROGRAM = {
     'חתירה עם דאמבלים', 'גב יד יד', 'מתח',
   ],
 };
-const APP_VERSION = '2026.12.08-1';   // bump on every release – drives the auto-updater below
+const APP_VERSION = '2026.12.08-2';   // bump on every release – drives the auto-updater below
 const DATA_VERSION = 3;
 const DEFAULT_REST = 120; // seconds
 
