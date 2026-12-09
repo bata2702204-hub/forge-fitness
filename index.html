@@ -178,6 +178,17 @@
         </button>
       </template>
 
+      <!-- backup reminder -->
+      <button x-show="Backup.due" class="flex w-full items-center gap-3 rounded-2xl border border-amber-400/20 bg-amber-400/[0.06] p-4 text-right"
+              @click="Backup.export()">
+        <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-400/10 text-amber-300" x-html="icon('CloudUpload','h-5 w-5')"></span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm font-bold text-amber-200">גבה את הנתונים שלך</span>
+          <span class="block text-xs text-slate-400" x-text="$store.ui.backupLabel + ' · לחץ לשמירה בדרייב / מייל'"></span>
+        </span>
+        <span class="text-amber-300" x-html="icon('ChevronLeft','h-5 w-5')"></span>
+      </button>
+
       <!-- KPIs -->
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <template x-for="k in $store.db.kpis" :key="k.label">
@@ -904,12 +915,34 @@
 
     <p class="eyebrow mb-2 mt-6">גיבוי ושחזור</p>
     <div class="rounded-2xl border border-white/[0.06] bg-ink-850 p-4">
-      <p class="text-xs leading-relaxed text-slate-400">הנתונים שמורים בדפדפן במכשיר הזה (<span x-text="$store.ui.storageSize"></span>). ייצא קובץ JSON מדי פעם כדי לגבות או להעביר בין מכשירים.</p>
-      <div class="mt-3 grid grid-cols-2 gap-2">
-        <button class="btn btn-soft" @click="Backup.export()"><span x-html="icon('Download','h-4 w-4')"></span> ייצוא</button>
-        <button class="btn btn-soft" @click="$refs.importFile.click()"><span x-html="icon('Upload','h-4 w-4')"></span> ייבוא</button>
+      <div class="flex items-start gap-3">
+        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl"
+              :class="$store.ui.persisted ? 'bg-emerald-500/10 text-emerald-300' : 'bg-amber-400/10 text-amber-300'"
+              x-html="icon($store.ui.persisted ? 'ShieldCheck' : 'ShieldAlert','h-5 w-5')"></span>
+        <div class="text-xs leading-relaxed text-slate-400">
+          <p class="font-semibold text-slate-200" x-text="$store.ui.persisted ? 'אחסון מוגן – הדפדפן לא ימחק את הנתונים לבד' : 'אחסון לא מוגן – הדפדפן עלול לנקות נתונים'"></p>
+          <p>הנתונים שמורים בדפדפן במכשיר הזה (<span x-text="$store.ui.storageSize"></span>). הגיבוי היחיד שבטוח מכל תקלה הוא קובץ ששמור מחוץ לטלפון (דרייב / מייל).</p>
+          <p class="mt-1 font-semibold" :class="Backup.due ? 'text-amber-300' : 'text-emerald-300'" x-text="$store.ui.backupLabel"></p>
+        </div>
       </div>
+      <button class="btn btn-primary mt-3 h-12 w-full" @click="Backup.export()"><span x-html="icon('CloudUpload','h-5 w-5')"></span> גבה עכשיו (דרייב / מייל / וואטסאפ)</button>
+      <button class="btn btn-soft mt-2 w-full" @click="$refs.importFile.click()"><span x-html="icon('Upload','h-4 w-4')"></span> שחזר מקובץ גיבוי</button>
       <input type="file" accept="application/json,.json" class="hidden" x-ref="importFile" @change="Backup.import($event)">
+    </div>
+
+    <p class="eyebrow mb-2 mt-6">נקודות שחזור אוטומטיות</p>
+    <div class="rounded-2xl border border-white/[0.06] bg-ink-850 p-2">
+      <p class="px-2 pb-1 pt-1 text-xs text-slate-500">נשמרות לבד: אחת ביום, ולפני כל מחיקה או ייבוא.</p>
+      <template x-for="s in $store.ui.snapshots" :key="s.at">
+        <div class="flex items-center gap-2 rounded-xl px-2 py-2 hover:bg-white/[0.03]">
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-semibold" x-text="new Date(s.at).toLocaleString('he-IL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })"></p>
+            <p class="text-[11px] text-slate-500" x-text="s.reason + ' · ' + s.w + ' אימונים · ' + s.m + ' מדידות'"></p>
+          </div>
+          <button class="btn btn-soft h-9 px-3 text-xs" @click="Backup.restoreSnapshot(s)">שחזר</button>
+        </div>
+      </template>
+      <p x-show="!$store.ui.snapshots.length" class="p-3 text-center text-xs text-slate-500">עוד אין נקודות שחזור – הראשונה תיווצר אחרי השמירה הבאה.</p>
     </div>
 
     <p class="eyebrow mb-2 mt-6">אזור מסוכן</p>
@@ -1047,7 +1080,7 @@ const PROGRAM = {
     'חתירה עם דאמבלים', 'גב יד יד', 'מתח',
   ],
 };
-const APP_VERSION = '2026.12.08-2';   // bump on every release – drives the auto-updater below
+const APP_VERSION = '2026.12.09-1';   // bump on every release – drives the auto-updater below
 const DATA_VERSION = 3;
 const DEFAULT_REST = 120; // seconds
 
@@ -1105,22 +1138,108 @@ const Storage = {
     }
     return data;
   },
+  SNAP_KEY: 'forge.snapshots',   // automatic local restore points (see Snapshots)
+  RESCUE_PREFIX: 'forge.rescue.', // raw copies of data that could not be read – never overwritten
   load() {
+    let cur = null;
+    try { cur = localStorage.getItem(this.KEY); } catch (e) { return { data: freshData(), migrated: false, blocked: true }; }
+    if (cur) {
+      try { return { data: this.normalize(JSON.parse(cur)), migrated: false }; }
+      catch (e) {
+        // Never let a read error turn into data loss: park the raw text under its own key first.
+        try { localStorage.setItem(this.RESCUE_PREFIX + Date.now(), cur); } catch (_) {}
+        console.warn('[storage] unreadable data rescued', e);
+        const snap = Snapshots.latest();
+        if (snap) return { data: this.normalize(snap.data), migrated: false, rescued: 'snapshot' };
+        return { data: freshData(), migrated: false, rescued: 'raw' };
+      }
+    }
     try {
-      const cur = localStorage.getItem(this.KEY);
-      if (cur) return { data: this.normalize(JSON.parse(cur)), migrated: false };
       const legacy = localStorage.getItem(this.LEGACY_KEY);
       if (legacy) return { data: this.normalize(JSON.parse(legacy)), migrated: true };
-    } catch (e) { console.warn('[storage] load failed', e); }
+    } catch (e) { console.warn('[storage] legacy load failed', e); }
+    // Main key missing (e.g. cleared by the browser) – fall back to the newest snapshot if one survived.
+    const snap = Snapshots.latest();
+    if (snap && Snapshots.count(snap.data)) return { data: this.normalize(snap.data), migrated: false, rescued: 'snapshot' };
     return { data: freshData(), migrated: false };
   },
   _t: null,
+  allowShrink: false,   // set by explicit wipe / import so a deliberate "empty" save is allowed
   save(json) {
     clearTimeout(this._t);
     this._t = setTimeout(() => {
-      try { localStorage.setItem(this.KEY, json); }
-      catch (e) { Alpine.store('ui').toast('שמירה נכשלה – האחסון מלא או חסום', 'error'); }
+      try {
+        // Guard: refuse to replace a log that has history with one that has none, unless the user asked to.
+        let prev = null;
+        try { prev = JSON.parse(localStorage.getItem(this.KEY)); } catch (_) { /* unreadable – already rescued on load */ }
+        if (prev && !this.allowShrink) {
+          const before = Snapshots.count(prev), after = Snapshots.count(JSON.parse(json));
+          if (before > 0 && after === 0) {
+            Snapshots.take(prev, 'לפני שמירה חשודה');
+            console.warn('[storage] blocked an empty save over existing history');
+            return;
+          }
+        }
+        this.allowShrink = false;
+        localStorage.setItem(this.KEY, json);
+        Snapshots.daily(json);
+      } catch (e) { Alpine.store('ui').toast('שמירה נכשלה – האחסון מלא או חסום', 'error'); }
     }, 120);
+  },
+  /** ask the browser not to evict our storage under pressure (Chrome/Android/Samsung honour this) */
+  async persist() {
+    try {
+      if (!navigator.storage || !navigator.storage.persist) return null;
+      if (await navigator.storage.persisted()) return true;
+      return await navigator.storage.persist();
+    } catch (e) { return null; }
+  },
+};
+
+/* Local restore points: one per day (last 10 days) + one before every destructive action. */
+const Snapshots = {
+  MAX: 14,
+  count: d => ((d && d.workouts) || []).length + ((d && d.measurements) || []).length,
+  list() { try { return JSON.parse(localStorage.getItem(Storage.SNAP_KEY)) || []; } catch (e) { return []; } },
+  write(list) {
+    // if storage is tight, drop the oldest restore points rather than failing the real save
+    while (list.length) {
+      try { localStorage.setItem(Storage.SNAP_KEY, JSON.stringify(list)); return; }
+      catch (e) { list.shift(); }
+    }
+  },
+  latest() { const l = this.list(); return l[l.length - 1] || null; },
+  /** data that sits in storage outside the live key (old-version key, rescued unreadable copies) */
+  orphans() {
+    const out = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k !== Storage.LEGACY_KEY && !k.startsWith(Storage.RESCUE_PREFIX)) continue;
+        try {
+          const data = JSON.parse(localStorage.getItem(k));
+          if (!this.count(data)) continue;
+          const at = k.startsWith(Storage.RESCUE_PREFIX) ? +k.slice(Storage.RESCUE_PREFIX.length) : 0;
+          out.push({ at, reason: k === Storage.LEGACY_KEY ? 'נתונים מגרסה קודמת' : 'עותק שחולץ', w: (data.workouts || []).length, m: (data.measurements || []).length, data });
+        } catch (e) {}
+      }
+    } catch (e) {}
+    return out;
+  },
+  take(data, reason) {
+    if (!this.count(data)) return;
+    const list = this.list();
+    list.push({ at: Date.now(), reason, w: (data.workouts || []).length, m: (data.measurements || []).length, data });
+    this.write(list.slice(-this.MAX));
+  },
+  daily(json) {
+    const data = JSON.parse(json);
+    if (!this.count(data)) return;
+    const today = U.todayISO(), list = this.list();
+    const i = list.findIndex(s => s.reason === 'יומי' && U.iso(s.at) === today);
+    const snap = { at: Date.now(), reason: 'יומי', w: data.workouts.length, m: data.measurements.length, data };
+    if (i > -1) list[i] = snap; else list.push(snap);
+    this.write(list.slice(-this.MAX));
   },
 };
 
@@ -1492,9 +1611,16 @@ document.addEventListener('alpine:init', () => {
       return { history: 'כל האימונים שלך', progress: 'משקלי עבודה ונפח לאורך זמן', body: 'מעקב היקפים ומשקל' }[this.tab];
     },
     get storageSize() { return (JSON.stringify(Alpine.store('db').data).length / 1024).toFixed(1) + 'KB'; },
+    persisted: null,      // navigator.storage.persist() result: true / false / null (unsupported)
+    snapshots: [],        // refreshed whenever settings opens
+    refreshSnapshots() { this.snapshots = [...Snapshots.list(), ...Snapshots.orphans()].sort((a, b) => b.at - a.at); },
+    get backupLabel() {
+      const d = Backup.daysSince();
+      return d == null ? 'עוד לא בוצע גיבוי מחוץ לטלפון' : d === 0 ? 'גיבוי אחרון: היום' : `גיבוי אחרון: לפני ${d} ימים`;
+    },
 
     go(tab) { this.tab = tab; window.scrollTo({ top: 0 }); },
-    open(sheet, payload = null) { this.payload = payload; this.sheet = sheet; },
+    open(sheet, payload = null) { if (sheet === 'settings') this.refreshSnapshots(); this.payload = payload; this.sheet = sheet; },
     close() { this.sheet = null; },
     toast(msg, kind = 'ok') {
       const id = U.uid();
@@ -1530,10 +1656,12 @@ document.addEventListener('alpine:init', () => {
     },
     async wipe() {
       if (!(await this.confirm({ title: 'למחוק את כל הנתונים?', body: 'כל האימונים, המדידות וההגדרות יימחקו לצמיתות.\nמומלץ לייצא גיבוי קודם.', ok: 'מחק הכל', danger: true }))) return;
+      Snapshots.take(JSON.parse(JSON.stringify(Alpine.store('db').data)), 'לפני מחיקת הכל');
+      Storage.allowShrink = true;
       Alpine.store('timer').stop();
       Alpine.store('db').data = freshData();
       this.live = false; this.close();
-      this.toast('כל הנתונים נמחקו');
+      this.toast('כל הנתונים נמחקו (נשמרה נקודת שחזור בהגדרות)');
     },
   });
 
@@ -1891,6 +2019,12 @@ document.addEventListener('alpine:init', () => {
   /* ─────────── Wiring: autosave, ticker, lifecycle ─────────── */
   Alpine.effect(() => Storage.save(JSON.stringify(Alpine.store('db').data)));   // deep-tracks every change
 
+  // Data safety: ask for persistent storage, report recoveries, and nudge towards an off-device backup.
+  Storage.persist().then(v => (Alpine.store('ui').persisted = v));
+  if (loaded.rescued === 'snapshot') setTimeout(() => Alpine.store('ui').toast('הנתונים שוחזרו אוטומטית מנקודת השחזור האחרונה'), 700);
+  else if (!Snapshots.count(loaded.data) && (Snapshots.list().length || Snapshots.orphans().length))
+    setTimeout(() => Alpine.store('ui').toast('נמצאו נתונים שמורים – הגדרות ← נקודות שחזור', 'error'), 700);
+
   setInterval(() => {
     const now = Date.now();
     Alpine.store('clock').now = now;
@@ -1940,12 +2074,54 @@ const Updater = {
    BACKUP · JSON export / import
    ═══════════════════════════════════════════════════════════════════ */
 const Backup = {
-  export() {
-    const blob = new Blob([JSON.stringify(Alpine.store('db').data, null, 2)], { type: 'application/json' });
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `forge-backup-${U.todayISO()}.json` });
+  /** days since the last off-device backup (null = never) */
+  daysSince() {
+    const t = Alpine.store('db').data.settings.lastBackupAt;
+    return t ? Math.floor((Date.now() - t) / 864e5) : null;
+  },
+  get due() {
+    const db = Alpine.store('db');
+    if (!Snapshots.count(db.data)) return false;
+    const d = this.daysSince();
+    return d == null || d >= 7;
+  },
+  file() {
+    const json = JSON.stringify(Alpine.store('db').data, null, 2);
+    return new File([json], `forge-backup-${U.todayISO()}.json`, { type: 'application/json' });
+  },
+  /** Share sheet first (save to Google Drive / send on WhatsApp / email), download as fallback. */
+  async export() {
+    const ui = Alpine.store('ui'), file = this.file();
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'גיבוי Forge', text: 'גיבוי נתוני אימונים – לשמור בדרייב / במייל' });
+        this.mark();
+        return ui.toast('הגיבוי נשלח');
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;          // user closed the share sheet
+    }
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    Alpine.store('ui').toast('קובץ הגיבוי ירד');
+    this.mark();
+    ui.toast('קובץ הגיבוי ירד לתיקיית ההורדות');
+  },
+  mark() { Alpine.store('db').data.settings.lastBackupAt = Date.now(); },
+  async restoreSnapshot(snap) {
+    const ui = Alpine.store('ui');
+    const ok = await ui.confirm({
+      title: 'לשחזר נקודת שחזור?',
+      body: `${new Date(snap.at).toLocaleString('he-IL')}\n${snap.w} אימונים · ${snap.m} מדידות\nהנתונים הנוכחיים יוחלפו (ויישמרו קודם כנקודת שחזור).`,
+      ok: 'שחזר', danger: true,
+    });
+    if (!ok) return;
+    Snapshots.take(JSON.parse(JSON.stringify(Alpine.store('db').data)), 'לפני שחזור');
+    Storage.allowShrink = true;
+    Alpine.store('timer').stop();
+    Alpine.store('db').data = Storage.normalize(snap.data);
+    ui.live = false; ui.close();
+    ui.toast('הנתונים שוחזרו');
   },
   async import(e) {
     const file = e.target.files[0];
@@ -1960,6 +2136,8 @@ const Backup = {
         ok: 'שחזר', danger: true,
       });
       if (!ok) return;
+      Snapshots.take(JSON.parse(JSON.stringify(Alpine.store('db').data)), 'לפני ייבוא');
+      Storage.allowShrink = true;
       Alpine.store('timer').stop();
       Alpine.store('db').data = data;
       ui.live = false; ui.close();
