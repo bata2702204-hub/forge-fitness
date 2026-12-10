@@ -178,6 +178,15 @@
         </button>
       </template>
 
+      <!-- in-app browsers (WhatsApp / Instagram / Facebook / Telegram …) may wipe site data when closed -->
+      <div x-show="$store.ui.inAppBrowser" class="flex items-start gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/[0.08] p-4">
+        <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-500/15 text-rose-300" x-html="icon('TriangleAlert','h-5 w-5')"></span>
+        <span class="text-xs leading-relaxed text-slate-300">
+          <span class="block text-sm font-bold text-rose-200">פתחת את האפליקציה מתוך וואטסאפ / אינסטגרם</span>
+          בדפדפן כזה הנתונים עלולים להימחק כשסוגרים אותו. פתח את הלינק ב־Chrome (⋮ ← "פתח ב-Chrome") והוסף למסך הבית משם.
+        </span>
+      </div>
+
       <!-- backup reminder -->
       <button x-show="Backup.due" class="flex w-full items-center gap-3 rounded-2xl border border-amber-400/20 bg-amber-400/[0.06] p-4 text-right"
               @click="Backup.export()">
@@ -965,7 +974,7 @@
         <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-emerald-500/20 to-transparent"></div>
         <div class="rise relative mx-auto grid h-20 w-20 place-items-center rounded-3xl bg-emerald-500 text-ink-950 shadow-glow" x-html="icon(prs.length ? 'Trophy' : 'CircleCheckBig','h-10 w-10',2.2)"></div>
         <h2 class="relative mt-5 text-2xl font-black">כל הכבוד! 💪</h2>
-        <p class="relative mt-1 text-sm text-slate-400" x-text="'אימון ' + r?.type + ' הושלם ונשמר'"></p>
+        <p class="relative mt-1 text-sm text-slate-400" x-text="'אימון ' + r?.type + (r?.saved === false ? ' הושלם – אבל השמירה בטלפון נכשלה!' : ' הושלם ונשמר ✓')" :class="r?.saved === false && 'text-rose-400 font-bold'"></p>
         <div class="relative mt-6 grid grid-cols-3 gap-2">
           <div class="rounded-2xl bg-ink-800 p-3"><p class="text-xl font-extrabold tabular-nums" x-text="U.duration(r?.duration)"></p><p class="text-[11px] text-slate-500">משך</p></div>
           <div class="rounded-2xl bg-ink-800 p-3"><p class="text-xl font-extrabold tabular-nums" x-text="U.fmt(r?.volume, 0)"></p><p class="text-[11px] text-slate-500">נפח ק״ג</p></div>
@@ -1080,7 +1089,7 @@ const PROGRAM = {
     'חתירה עם דאמבלים', 'גב יד יד', 'מתח',
   ],
 };
-const APP_VERSION = '2026.12.09-1';   // bump on every release – drives the auto-updater below
+const APP_VERSION = '2026.12.10-1';   // bump on every release – drives the auto-updater below
 const DATA_VERSION = 3;
 const DEFAULT_REST = 120; // seconds
 
@@ -1164,27 +1173,41 @@ const Storage = {
     return { data: freshData(), migrated: false };
   },
   _t: null,
+  _pending: null,
+  lastSavedAt: 0,
   allowShrink: false,   // set by explicit wipe / import so a deliberate "empty" save is allowed
   save(json) {
+    this._pending = json;
     clearTimeout(this._t);
-    this._t = setTimeout(() => {
-      try {
-        // Guard: refuse to replace a log that has history with one that has none, unless the user asked to.
-        let prev = null;
-        try { prev = JSON.parse(localStorage.getItem(this.KEY)); } catch (_) { /* unreadable – already rescued on load */ }
-        if (prev && !this.allowShrink) {
-          const before = Snapshots.count(prev), after = Snapshots.count(JSON.parse(json));
-          if (before > 0 && after === 0) {
-            Snapshots.take(prev, 'לפני שמירה חשודה');
-            console.warn('[storage] blocked an empty save over existing history');
-            return;
-          }
-        }
-        this.allowShrink = false;
-        localStorage.setItem(this.KEY, json);
-        Snapshots.daily(json);
-      } catch (e) { Alpine.store('ui').toast('שמירה נכשלה – האחסון מלא או חסום', 'error'); }
-    }, 120);
+    this._t = setTimeout(() => this.flush(), 120);
+  },
+  /** write now – used by the debounce, when a workout is finished, and when the app goes to background */
+  flush() {
+    clearTimeout(this._t);
+    const json = this._pending;
+    if (json == null) return true;
+    this._pending = null;
+    const ui = () => Alpine.store('ui');
+    // Guard: refuse to replace a log that has history with one that has none, unless the user asked to.
+    let prev = null;
+    try { prev = JSON.parse(localStorage.getItem(this.KEY)); } catch (_) { /* unreadable – already rescued on load */ }
+    if (prev && !this.allowShrink && Snapshots.count(prev) > 0 && Snapshots.count(JSON.parse(json)) === 0) {
+      Snapshots.take(prev, 'לפני שמירה חשודה');
+      ui().toast('נחסמה שמירה שהייתה מוחקת את ההיסטוריה', 'error');
+      return false;
+    }
+    this.allowShrink = false;
+    const write = () => { localStorage.setItem(this.KEY, json); return localStorage.getItem(this.KEY) === json; };
+    let ok = false;
+    try { ok = write(); }
+    catch (e) {
+      // storage full: the real log always wins over restore points
+      try { localStorage.removeItem(Storage.SNAP_KEY); ok = write(); } catch (_) { ok = false; }
+    }
+    if (!ok) { ui().toast('השמירה נכשלה! גבה את הנתונים מההגדרות', 'error'); return false; }
+    this.lastSavedAt = Date.now();
+    try { Snapshots.daily(json); } catch (_) {}
+    return true;
   },
   /** ask the browser not to evict our storage under pressure (Chrome/Android/Samsung honour this) */
   async persist() {
@@ -1611,7 +1634,8 @@ document.addEventListener('alpine:init', () => {
       return { history: 'כל האימונים שלך', progress: 'משקלי עבודה ונפח לאורך זמן', body: 'מעקב היקפים ומשקל' }[this.tab];
     },
     get storageSize() { return (JSON.stringify(Alpine.store('db').data).length / 1024).toFixed(1) + 'KB'; },
-    persisted: null,      // navigator.storage.persist() result: true / false / null (unsupported)
+    persisted: null,
+    inAppBrowser: /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Line\/|Telegram|; wv\)/i.test(navigator.userAgent),
     snapshots: [],        // refreshed whenever settings opens
     refreshSnapshots() { this.snapshots = [...Snapshots.list(), ...Snapshots.orphans()].sort((a, b) => b.at - a.at); },
     get backupLabel() {
@@ -1702,16 +1726,16 @@ document.addEventListener('alpine:init', () => {
     },
     async finish() {
       const ui = Alpine.store('ui'), st = this.stats;
-      let includePending = false;
-      if (st.pending) {
-        includePending = await ui.confirm({ title: `${st.pending} סטים לא סומנו`, body: 'מילאת משקל וחזרות אבל לא סימנת ✓. לכלול אותם באימון?', ok: 'כן, לכלול', cancel: 'לא' });
-      }
-      if (!st.done && !includePending) {
+      // Sets with weight + reps are always saved, ✓ or not – forgetting to tick must never cost a workout.
+      const includePending = true;
+      if (!st.done && !st.pending) {
         if (!(await ui.confirm({ title: 'לא נרשמו סטים', body: 'לסגור את האימון בלי לשמור?', ok: 'סגור בלי לשמור', danger: true }))) return;
         this.db.data.active = null;
         return this.end();
       }
       const summary = this.db.finish({ includePending });
+      Storage.save(JSON.stringify(this.db.data));
+      if (summary) summary.saved = Storage.flush();
       this.end();
       if (summary) ui.open('summary', summary);
     },
@@ -2032,8 +2056,10 @@ document.addEventListener('alpine:init', () => {
   }, 250);
 
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') Storage.flush();
     if (document.visibilityState === 'visible' && Alpine.store('db').data.active) Wake.on();
   });
+  window.addEventListener('pagehide', () => Storage.flush());
 
   if (loaded.migrated) setTimeout(() => Alpine.store('ui').toast('הנתונים מהגרסה הקודמת יובאו בהצלחה'), 600);
   else if (loaded.data.upgraded) setTimeout(() => Alpine.store('ui').toast('התוכנית עודכנה: תרגילים חדשים ומנוחה של 2 דק׳'), 600);
@@ -2062,7 +2088,7 @@ const Updater = {
       const m = (await res.text()).match(/const APP_VERSION = '([^']+)'/);
       if (m && m[1] !== APP_VERSION) {
         ui.toast('גרסה חדשה זמינה – מעדכן…');
-        setTimeout(() => location.replace(location.pathname + '?v=' + encodeURIComponent(m[1])), 900);
+        setTimeout(() => { Storage.flush(); location.replace(location.pathname + '?v=' + encodeURIComponent(m[1])); }, 900);
         return;
       }
     } catch (e) { /* offline – keep the current version */ }
