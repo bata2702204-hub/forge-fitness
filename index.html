@@ -1089,7 +1089,7 @@ const PROGRAM = {
     'חתירה עם דאמבלים', 'גב יד יד', 'מתח',
   ],
 };
-const APP_VERSION = '2026.12.10-1';   // bump on every release – drives the auto-updater below
+const APP_VERSION = '2026.12.23-1';   // bump on every release – drives the auto-updater below
 const DATA_VERSION = 3;
 const DEFAULT_REST = 120; // seconds
 
@@ -1540,7 +1540,7 @@ document.addEventListener('alpine:init', () => {
       if (U.num(s.w) == null) s.w = above && U.num(above.w) != null ? above.w : p ? String(p.w) : '';
       if (U.num(s.r) == null) s.r = above && U.num(above.r) != null ? above.r : p ? String(p.r) : '';
       if (U.num(s.w) == null || U.num(s.r) == null) return 'invalid';
-      s.done = true;
+      s.done = true; s.at = Date.now();   // last-activity time, used by auto-finish
       return 'done';
     },
     addSet(exId) {
@@ -1566,7 +1566,7 @@ document.addEventListener('alpine:init', () => {
       return st;
     },
     /** saves the active workout; returns a summary or null when nothing was logged */
-    finish({ includePending = false } = {}) {
+    finish({ includePending = false, endedAt = Date.now() } = {}) {
       const a = this.data.active;
       const exercises = this.data.plans[a.type].map(ex => ({
         exId: ex.id, name: ex.name,
@@ -1575,7 +1575,7 @@ document.addEventListener('alpine:init', () => {
           .map(s => ({ w: U.num(s.w) || 0, r: U.num(s.r) || 0 })),
       })).filter(e => e.sets.length);
       if (!exercises.length) return null;
-      const w = { id: U.uid(), type: a.type, date: U.todayISO(), startedAt: a.startedAt, endedAt: Date.now(), exercises };
+      const w = { id: U.uid(), type: a.type, date: U.iso(a.startedAt), startedAt: a.startedAt, endedAt, exercises };
       this.data.workouts.push(w);
       this.data.active = null;
       const prs = this.prIndex[w.id] || [];
@@ -1585,6 +1585,23 @@ document.addEventListener('alpine:init', () => {
       };
     },
   });
+
+  /* Auto-finish: a workout left open longer than AUTO_FINISH_MS is saved and closed by itself. */
+  const AUTO_FINISH_MS = 90 * 60 * 1000;
+  function autoFinish() {
+    const db = Alpine.store('db'), a = db.data.active;
+    if (!a || Date.now() - a.startedAt < AUTO_FINISH_MS) return;
+    // end time = last ticked set (+2 min) when known, otherwise the 90-minute mark
+    const lastAt = Math.max(0, ...Object.values(a.sets).flat().map(s => s.at || 0));
+    const endedAt = lastAt ? Math.min(lastAt + 2 * 60 * 1000, a.startedAt + AUTO_FINISH_MS) : a.startedAt + AUTO_FINISH_MS;
+    const summary = db.finish({ includePending: true, endedAt });
+    if (!summary) db.data.active = null;           // nothing was logged – just close it
+    Storage.save(JSON.stringify(db.data)); Storage.flush();
+    const ui = Alpine.store('ui');
+    ui.live = false; Alpine.store('timer').stop(); Wake.off();
+    if (summary) ui.toast(`אימון ${summary.type} נסגר ונשמר אוטומטית (עברה שעה וחצי)`);
+    else ui.toast('אימון פתוח בלי סטים נסגר אוטומטית');
+  }
 
   /* ─────────── clock: one shared ticker drives elapsed time + rest timer ─────────── */
   Alpine.store('clock', { now: Date.now() });
@@ -2054,9 +2071,12 @@ document.addEventListener('alpine:init', () => {
     Alpine.store('clock').now = now;
     Alpine.store('timer').tick(now);
   }, 250);
+  setInterval(autoFinish, 30 * 1000);
+  setTimeout(autoFinish, 500);                     // app reopened after a forgotten workout
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') Storage.flush();
+    if (document.visibilityState === 'visible') autoFinish();
     if (document.visibilityState === 'visible' && Alpine.store('db').data.active) Wake.on();
   });
   window.addEventListener('pagehide', () => Storage.flush());
